@@ -73,7 +73,7 @@ def send_email(to_email, subject, body):
 def _get_cart_no_create():
     """Return the current cart without creating one. Returns None if not found."""
     if 'user_id' in session:
-        return Cart.query.filter_by(user_id=session['user_id']).first()
+        return Cart.query.filter_by(user_id=str(session['user_id'])).first()
     token = session.get('cart_token')
     if token:
         return Cart.query.filter_by(session_token=token).first()
@@ -83,9 +83,10 @@ def _get_cart_no_create():
 def get_or_create_cart():
     """Return the current cart, creating one if needed."""
     if 'user_id' in session:
-        cart = Cart.query.filter_by(user_id=session['user_id']).first()
+        uid  = str(session['user_id'])
+        cart = Cart.query.filter_by(user_id=uid).first()
         if not cart:
-            cart = Cart(user_id=session['user_id'])
+            cart = Cart(user_id=uid)
             db.session.add(cart)
             db.session.commit()
         return cart
@@ -148,7 +149,7 @@ def inject_cart_count():
             db.func.coalesce(db.func.sum(CartItem.quantity), 0)
         ).filter_by(cart_id=cart.cart_id).scalar() or 0
     if 'user_id' in session:
-        wishlist_count = Wishlist.query.filter_by(user_id=session['user_id']).count()
+        wishlist_count = Wishlist.query.filter_by(user_id=str(session['user_id'])).count()
     return {'cart_count': int(cart_count), 'wishlist_count': wishlist_count}
 
 
@@ -164,7 +165,7 @@ def allowed_file(filename):
 # ── Helper: current logged-in user ───────────────────────────────────────────
 def current_user():
     if 'user_id' in session:
-        return User.query.get(session['user_id'])
+        return User.query.get(str(session['user_id']))
     return None
 
 
@@ -861,7 +862,7 @@ def home():
 
     wishlist_ids = []
     if 'user_id' in session:
-        wishlist_ids = [w.product_id for w in Wishlist.query.filter_by(user_id=session['user_id']).all()]
+        wishlist_ids = [w.product_id for w in Wishlist.query.filter_by(user_id=str(session['user_id'])).all()]
 
     return render_template('home.html', products=products, user=current_user(),
                            q=q, sort=sort, wishlist_ids=wishlist_ids)
@@ -873,7 +874,7 @@ def product_detail(product_id):
     in_wishlist = False
     if 'user_id' in session:
         in_wishlist = bool(Wishlist.query.filter_by(
-            user_id=session['user_id'], product_id=product_id
+            user_id=str(session['user_id']), product_id=product_id
         ).first())
 
     variants = Product.query.filter_by(
@@ -1014,7 +1015,7 @@ def cart():
 def wishlist():
     if 'user_id' not in session:
         return redirect(url_for('login'))
-    items = Wishlist.query.filter_by(user_id=session['user_id']).all()
+    items = Wishlist.query.filter_by(user_id=str(session['user_id'])).all()
     return render_template('wishlist.html', items=items, user=current_user())
 
 
@@ -1022,7 +1023,7 @@ def wishlist():
 def wishlist_add(product_id):
     if 'user_id' not in session:
         return redirect(url_for('login'))
-    user_id = session['user_id']
+    user_id = str(session['user_id'])
     if not Wishlist.query.filter_by(user_id=user_id, product_id=product_id).first():
         db.session.add(Wishlist(user_id=user_id, product_id=product_id))
         db.session.commit()
@@ -1034,7 +1035,7 @@ def wishlist_remove(product_id):
     if 'user_id' not in session:
         return redirect(url_for('login'))
     item = Wishlist.query.filter_by(
-        user_id=session['user_id'], product_id=product_id
+        user_id=str(session['user_id']), product_id=product_id
     ).first()
     if item:
         db.session.delete(item)
@@ -1052,7 +1053,7 @@ def checkout():
         flash('Please log in or create an account to complete your order.')
         return redirect(url_for('login', next='checkout'))
 
-    user_id  = session['user_id']
+    user_id  = str(session['user_id'])
     cart_obj = _get_cart_no_create()
     items    = cart_obj.items.all() if cart_obj else []
 
@@ -1072,7 +1073,7 @@ def place_order():
     if 'user_id' not in session:
         return jsonify(error='Not logged in'), 401
 
-    user_id  = session['user_id']
+    user_id  = str(session['user_id'])
     cart_obj = _get_cart_no_create()
     items    = cart_obj.items.all() if cart_obj else []
 
