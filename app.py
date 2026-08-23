@@ -1,33 +1,28 @@
-# app.py - Main Flask application. All routes live here.
+# app.py — Main Flask application. All routes live here.
 
 from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
-from models import db, User, Product, CartItem, Order, OrderItem, NewsletterSubscriber, Address, Payment, Wishlist
+from models import (db, User, UserAddress, Address, Category, Brand,
+                    Product, ProductVariant, ProductImage, Attribute, AttributeValue,
+                    Warehouse, Inventory, Cart, CartItem,
+                    Order, OrderItem, OrderStatusHistory, Payment,
+                    Coupon, OrderCoupon, Review, Wishlist, NewsletterSubscriber, new_uuid)
 import os, re, random, time, requests, secrets, hmac, hashlib
-import razorpay
 from authlib.integrations.flask_client import OAuth
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('SECRET_KEY', 'change-this-secret-key')  # reads from environment on Render
-app.permanent_session_lifetime = 60 * 60 * 24 * 30   # session lasts 30 days — only clears on manual logout
-app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///shop.db')   # uses Supabase on Render, SQLite locally
+app.secret_key = os.environ.get('SECRET_KEY', 'change-this-secret-key')
+app.permanent_session_lifetime = 60 * 60 * 24 * 30
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///shop.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-app.config['UPLOAD_FOLDER'] = os.path.join('static', 'images')   # where uploaded images are saved
-# Force https in url_for when behind Render's proxy
+app.config['UPLOAD_FOLDER'] = os.path.join('static', 'images')
 app.config['PREFERRED_URL_SCHEME'] = 'https'
 ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
 
 db.init_app(app)
 
-# ── Razorpay client ───────────────────────────────────────────────────────────
-def get_razorpay_client():
-    return razorpay.Client(auth=(
-        os.environ.get('RAZORPAY_KEY_ID', ''),
-        os.environ.get('RAZORPAY_KEY_SECRET', '')
-    ))
-
-# ── OAuth (Google + Facebook social login) ────────────────────────────────────
+# ── OAuth ─────────────────────────────────────────────────────────────────────
 oauth = OAuth(app)
 
 google = oauth.register(
@@ -49,141 +44,383 @@ facebook = oauth.register(
 )
 
 
-# ── Email helper — Mailjet HTTP API (works on Render free tier) ───────────────
-# Render blocks SMTP ports, so we use Mailjet's HTTP API instead
-# Set MAILJET_API_KEY and MAILJET_SECRET_KEY in Render environment variables
+# ── Email helper ──────────────────────────────────────────────────────────────
 def send_email(to_email, subject, body):
     api_key    = os.environ.get('MAILJET_API_KEY', '')
     secret_key = os.environ.get('MAILJET_SECRET_KEY', '')
     sender     = os.environ.get('MAIL_USERNAME', '')
 
     if not api_key or not secret_key:
-        app.logger.warning('Mailjet credentials not set in environment')
+        app.logger.warning('Mailjet credentials not set')
         return False
 
     try:
         resp = requests.post(
             'https://api.mailjet.com/v3.1/send',
-            auth=(api_key, secret_key),          # Mailjet uses HTTP Basic auth
-            json={
-                'Messages': [{
-                    'From':     {'Email': sender, 'Name': 'ShopEasy'},
-                    'To':       [{'Email': to_email}],
-                    'Subject':  subject,
-                    'TextPart': body,
-                }]
-            },
+            auth=(api_key, secret_key),
+            json={'Messages': [{'From': {'Email': sender, 'Name': 'KAPIQ'},
+                                'To': [{'Email': to_email}],
+                                'Subject': subject, 'TextPart': body}]},
             timeout=10
         )
-        if resp.status_code == 200:
-            return True
-        # Log full response so we can debug in Render logs
-        app.logger.error(f'Mailjet error {resp.status_code}: {resp.text}')
-        return False
+        return resp.status_code == 200
     except Exception as e:
         app.logger.error(f'Email send failed: {e}')
         return False
 
 
-# ── Automatically pass cart_count to every template ───────────────────────────
-# This is how the badge number shows on the cart icon across all pages
+# ── Cart helpers ──────────────────────────────────────────────────────────────
+def _get_cart_no_create():
+    """Return the current cart without creating one. Returns None if not found."""
+    if 'user_id' in session:
+        return Cart.query.filter_by(user_id=session['user_id']).first()
+    token = session.get('cart_token')
+    if token:
+        return Cart.query.filter_by(session_token=token).first()
+    return None
+
+
+def get_or_create_cart():
+    """Return the current cart, creating one if needed."""
+    if 'user_id' in session:
+        cart = Cart.query.filter_by(user_id=session['user_id']).first()
+        if not cart:
+            cart = Cart(user_id=session['user_id'])
+            db.session.add(cart)
+            db.session.commit()
+        return cart
+    # Guest — use session token
+    token = session.get('cart_token')
+    if token:
+        cart = Cart.query.filter_by(session_token=token).first()
+        if cart:
+            return cart
+    token = secrets.token_urlsafe(32)
+    session['cart_token'] = token
+    session.modified = True
+    cart = Cart(session_token=token)
+    db.session.add(cart)
+    db.session.commit()
+    return cart
+
+
+def merge_guest_cart(user_id):
+    """After login, merge guest DB cart into user's DB cart."""
+    token = session.pop('cart_token', None)
+    if not token:
+        return
+    guest_cart = Cart.query.filter_by(session_token=token).first()
+    if not guest_cart:
+        return
+
+    user_cart = Cart.query.filter_by(user_id=user_id).first()
+    if not user_cart:
+        # Re-use guest cart as user cart
+        guest_cart.user_id      = user_id
+        guest_cart.session_token = None
+        db.session.commit()
+        return
+
+    for item in guest_cart.items.all():
+        existing = CartItem.query.filter_by(
+            cart_id=user_cart.cart_id, variant_id=item.variant_id
+        ).first()
+        if existing:
+            existing.quantity += item.quantity
+        else:
+            db.session.add(CartItem(
+                cart_id=user_cart.cart_id,
+                variant_id=item.variant_id,
+                quantity=item.quantity
+            ))
+    db.session.delete(guest_cart)
+    db.session.commit()
+
+
+# ── Context processor ─────────────────────────────────────────────────────────
 @app.context_processor
 def inject_cart_count():
+    cart = _get_cart_no_create()
+    cart_count     = 0
     wishlist_count = 0
+    if cart:
+        cart_count = db.session.query(
+            db.func.coalesce(db.func.sum(CartItem.quantity), 0)
+        ).filter_by(cart_id=cart.cart_id).scalar() or 0
     if 'user_id' in session:
-        count = CartItem.query.filter_by(user_id=session['user_id']).count()
         wishlist_count = Wishlist.query.filter_by(user_id=session['user_id']).count()
-        return {'cart_count': count, 'wishlist_count': wishlist_count}
-    elif session.get('guest_cart'):
-        count = sum(session['guest_cart'].values())
-        return {'cart_count': count, 'wishlist_count': 0}
-    return {'cart_count': 0, 'wishlist_count': 0}
+    return {'cart_count': int(cart_count), 'wishlist_count': wishlist_count}
 
 
-# ── Jinja filter: count how many orders a user has ────────────────────────────
 @app.template_filter('count_orders')
 def count_orders(user_id):
     return Order.query.filter_by(user_id=user_id).count()
 
 
-# ── Helper: check if uploaded file is an allowed image type ───────────────────
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
-# ── Seed some sample products on first run ────────────────────────────────────
-def seed_products():
-    if Product.query.first():
-        return   # already seeded, skip
-
-    samples = [
-        # ── The Medal Holder — 4 variants ─────────────────────────────────────
-        Product(
-            name        = 'The Medal Holder Lite',
-            description = 'Plastic casing, wall mount with 3-pin nail. Pack of 4 holders. Available in Black.',
-            price       = 599,
-            image_url   = '/static/images/medal-lite-3.jpg',
-            stock       = 50,
-        ),
-        Product(
-            name        = 'The Magnetic Medal Holder',
-            description = 'Magnetic attachment for easy medal display. No nails needed. Pack of 4.',
-            price       = 899,
-            image_url   = 'https://placehold.co/400x300?text=Magnetic+Medal+Holder',
-            stock       = 50,
-        ),
-        Product(
-            name        = 'The Minimalist Medal Holder',
-            description = 'Clean, minimal design. Slim profile, wall mount. Pack of 4. Available in Black.',
-            price       = 749,
-            image_url   = 'https://placehold.co/400x300?text=Minimalist+Medal+Holder',
-            stock       = 50,
-        ),
-        Product(
-            name        = 'The Fridge Magnetic Medal Holder',
-            description = 'Sticks to any magnetic surface like a fridge. No wall drilling needed. Pack of 4.',
-            price       = 699,
-            image_url   = 'https://placehold.co/400x300?text=Fridge+Magnetic+Holder',
-            stock       = 50,
-        ),
-    ]
-    db.session.add_all(samples)
-    db.session.commit()
-
-
-# ── Lightweight object returned for guest sessions ────────────────────────────
-class GuestUser:
-    name     = 'Guest'
-    email    = ''
-    id       = None
-    is_guest = True
-
-
-# ── Helper: get the logged-in user (returns GuestUser for guests, None otherwise)
+# ── Helper: current logged-in user ───────────────────────────────────────────
 def current_user():
     if 'user_id' in session:
         return User.query.get(session['user_id'])
-    if session.get('guest'):
-        return GuestUser()
     return None
 
 
-# ── Merge guest session cart into the logged-in user's DB cart ─────────────────
-def merge_guest_cart(user_id):
-    guest_cart = session.pop('guest_cart', {})
-    session.pop('guest', None)
-    for pid_str, qty in guest_cart.items():
-        product_id = int(pid_str)
-        item = CartItem.query.filter_by(user_id=user_id, product_id=product_id).first()
-        if item:
-            item.quantity += qty
-        else:
-            db.session.add(CartItem(user_id=user_id, product_id=product_id, quantity=qty))
+# ── Category / Brand helpers ──────────────────────────────────────────────────
+def get_or_create_category(name):
+    if not name:
+        name = 'General'
+    cat = Category.query.filter_by(name=name).first()
+    if not cat:
+        slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        base = slug
+        i = 0
+        while Category.query.filter_by(slug=slug).first():
+            i += 1
+            slug = f"{base}-{i}"
+        cat = Category(name=name, slug=slug)
+        db.session.add(cat)
+        db.session.flush()
+    return cat
+
+
+def get_or_create_brand(name):
+    if not name:
+        return None
+    brand = Brand.query.filter_by(name=name).first()
+    if not brand:
+        slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        base = slug
+        i = 0
+        while Brand.query.filter_by(slug=slug).first():
+            i += 1
+            slug = f"{base}-{i}"
+        brand = Brand(name=name, slug=slug)
+        db.session.add(brand)
+        db.session.flush()
+    return brand
+
+
+def get_or_create_warehouse():
+    wh = Warehouse.query.first()
+    if not wh:
+        wh = Warehouse(
+            name='Main Warehouse', code='MAIN-01',
+            address_line1='C/O N SRINIVASA, AMALDAR GUNDAPPA STREET',
+            city='TUMAKURU', state='KARNATAKA', postal_code='572101'
+        )
+        db.session.add(wh)
+        db.session.flush()
+    return wh
+
+
+def generate_order_number():
+    from datetime import datetime
+    year  = datetime.now().year
+    count = Order.query.filter(Order.order_number.like(f'ORD-{year}-%')).count()
+    return f'ORD-{year}-{count + 1:05d}'
+
+
+# ── Seed default products if none exist ──────────────────────────────────────
+def seed_products():
+    if Product.query.count() > 0:
+        return
+
+    wh = get_or_create_warehouse()
+    cat = get_or_create_category('Medal Holders')
+    brand = get_or_create_brand('KAPIQ')
+
+    samples = [
+        ('The Medal Holder Lite',
+         'Plastic casing, wall mount with 3-pin nail. Pack of 4 holders.',
+         'Wall mount medal holder, Pack of 4', 599, 699, 'MH-LITE-001',
+         '/static/images/medal-lite-3.jpg', 50),
+        ('The Magnetic Medal Holder',
+         'Magnetic attachment for easy medal display. No nails needed. Pack of 4.',
+         'Magnetic medal holder, Pack of 4', 799, 999, 'MH-MAG-001',
+         '', 50),
+        ('The Minimalist Medal Holder',
+         'Clean, minimal design. Slim profile, wall mount. Pack of 4.',
+         'Minimalist medal holder, Pack of 4', 849, 999, 'MH-MIN-001',
+         '', 50),
+        ('The Fridge Magnetic Medal Holder',
+         'Sticks to any magnetic surface like a fridge. No drilling needed. Pack of 4.',
+         'Fridge magnetic medal holder, Pack of 4', 699, 899, 'MH-FRIDGE-001',
+         '', 50),
+    ]
+
+    for name, desc, short_desc, price, compare_price, sku, img_url, stock in samples:
+        slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        p = Product(
+            category_id=cat.category_id, brand_id=brand.brand_id,
+            name=name, slug=slug, description=desc, short_description=short_desc
+        )
+        db.session.add(p)
+        db.session.flush()
+
+        if img_url:
+            db.session.add(ProductImage(
+                product_id=p.product_id, url=img_url,
+                alt_text=name, is_primary=True
+            ))
+
+        v = ProductVariant(product_id=p.product_id, sku=sku,
+                           price=price, compare_price=compare_price)
+        db.session.add(v)
+        db.session.flush()
+
+        db.session.add(Inventory(
+            variant_id=v.variant_id, warehouse_id=wh.warehouse_id,
+            quantity=stock, reserved=0
+        ))
+
     db.session.commit()
 
 
+# ── Migration: old schema → new schema ───────────────────────────────────────
+def migrate_old_data():
+    if Product.query.count() > 0:
+        return  # already migrated
+
+    app.logger.info('Starting data migration from old schema…')
+    wh = get_or_create_warehouse()
+
+    # ── Migrate products ──────────────────────────────────────────────────────
+    try:
+        old_products = db.session.execute(db.text('SELECT * FROM product')).fetchall()
+    except Exception:
+        app.logger.info('No old product table, skipping product migration')
+        old_products = []
+
+    cats   = {}
+    brands = {}
+
+    for old_p in old_products:
+        try:
+            cat_name   = getattr(old_p, 'category', None) or 'General'
+            brand_name = getattr(old_p, 'brand', None)
+
+            if cat_name not in cats:
+                cats[cat_name] = get_or_create_category(cat_name)
+            cat = cats[cat_name]
+
+            if brand_name not in brands:
+                brands[brand_name] = get_or_create_brand(brand_name)
+            brand = brands[brand_name]
+
+            slug = re.sub(r'[^a-z0-9]+', '-', (old_p.name or '').lower()).strip('-') or new_uuid()
+            base = slug
+            i = 0
+            while Product.query.filter_by(slug=slug).first():
+                i += 1
+                slug = f"{base}-{i}"
+
+            p = Product(
+                category_id=cat.category_id,
+                brand_id=brand.brand_id if brand else None,
+                name=old_p.name,
+                slug=slug,
+                description=getattr(old_p, 'description', None),
+                short_description=getattr(old_p, 'short_description', None),
+                is_active=getattr(old_p, 'is_active', True) or True,
+            )
+            db.session.add(p)
+            db.session.flush()
+
+            img_url = getattr(old_p, 'image_url', None)
+            if img_url:
+                db.session.add(ProductImage(
+                    product_id=p.product_id, url=img_url,
+                    alt_text=old_p.name, is_primary=True
+                ))
+
+            old_sku = getattr(old_p, 'sku', None)
+            sku     = old_sku or f"SKU-{p.product_id[:8].upper()}"
+            if ProductVariant.query.filter_by(sku=sku).first():
+                sku = f"{sku}-{p.product_id[:4]}"
+
+            v = ProductVariant(
+                product_id    = p.product_id,
+                sku           = sku,
+                price         = float(old_p.price or 0),
+                compare_price = float(old_p.compare_price) if getattr(old_p, 'compare_price', None) else None,
+                is_active     = True,
+            )
+            db.session.add(v)
+            db.session.flush()
+
+            stock = int(getattr(old_p, 'stock', 10) or 10)
+            db.session.add(Inventory(
+                variant_id=v.variant_id, warehouse_id=wh.warehouse_id,
+                quantity=stock, reserved=0
+            ))
+        except Exception as e:
+            app.logger.warning(f'Product migration error for {getattr(old_p, "name", "?")}: {e}')
+
+    # ── Migrate users ─────────────────────────────────────────────────────────
+    try:
+        old_users = db.session.execute(db.text('SELECT * FROM "user"')).fetchall()
+        for old_u in old_users:
+            if User.query.filter_by(email=old_u.email).first():
+                continue
+            fn = getattr(old_u, 'first_name', None)
+            ln = getattr(old_u, 'last_name', None)
+            n  = getattr(old_u, 'name', '') or ''
+            if not fn:
+                parts = n.split()
+                fn = parts[0] if parts else ''
+                ln = ' '.join(parts[1:]) if len(parts) > 1 else ''
+            u = User(
+                email         = old_u.email,
+                password_hash = old_u.password,
+                first_name    = fn or '',
+                last_name     = ln or '',
+                phone         = getattr(old_u, 'phone', None),
+                role          = getattr(old_u, 'role', 'customer') or 'customer',
+                is_active     = getattr(old_u, 'is_active', True) or True,
+                is_verified   = getattr(old_u, 'is_verified', True) or True,
+                verify_token  = getattr(old_u, 'verify_token', None),
+            )
+            db.session.add(u)
+    except Exception as e:
+        app.logger.warning(f'User migration error: {e}')
+
+    # ── Migrate addresses ─────────────────────────────────────────────────────
+    try:
+        old_addrs = db.session.execute(db.text('SELECT * FROM address')).fetchall()
+        for oa in old_addrs:
+            owner = User.query.filter(
+                db.text("user_id IN (SELECT user_id FROM users WHERE email = "
+                        "(SELECT email FROM \"user\" WHERE id = :uid))")
+            ).params(uid=oa.user_id).first()
+            if not owner:
+                continue
+            db.session.add(UserAddress(
+                user_id     = owner.user_id,
+                name        = getattr(oa, 'name', ''),
+                phone       = getattr(oa, 'phone', None),
+                line1       = getattr(oa, 'line1', '') or '',
+                line2       = getattr(oa, 'line2', None),
+                city        = getattr(oa, 'city', '') or '',
+                state       = getattr(oa, 'state', '') or '',
+                postal_code = getattr(oa, 'pincode', '') or '',
+                is_default  = getattr(oa, 'is_default', False) or False,
+            ))
+    except Exception as e:
+        app.logger.warning(f'Address migration error: {e}')
+
+    try:
+        db.session.commit()
+        app.logger.info('Data migration completed.')
+    except Exception as e:
+        db.session.rollback()
+        app.logger.error(f'Migration commit failed: {e}')
+
+
 # ═════════════════════════════════════════════════════════════════════════════
-#  AUTH ROUTES
+#  AUTH
 # ═════════════════════════════════════════════════════════════════════════════
 
 @app.route('/signup', methods=['GET', 'POST'])
@@ -191,11 +428,10 @@ def signup():
     if request.method == 'POST':
         first_name = request.form.get('first_name', '').strip()
         last_name  = request.form.get('last_name', '').strip()
-        name       = request.form.get('name', '').strip()   # fallback for old form
+        name       = request.form.get('name', '').strip()
         email      = request.form['email']
         password   = request.form['password']
 
-        # Support both old single-name and new first/last name forms
         if first_name:
             display_name = f"{first_name} {last_name}".strip()
         else:
@@ -209,8 +445,14 @@ def signup():
 
         hashed = generate_password_hash(password)
         token  = secrets.token_urlsafe(32)
-        user   = User(name=display_name, first_name=first_name, last_name=last_name,
-                      email=email, password=hashed, is_verified=False, verify_token=token)
+        user   = User(
+            email         = email,
+            password_hash = hashed,
+            first_name    = first_name,
+            last_name     = last_name,
+            is_verified   = False,
+            verify_token  = token,
+        )
         db.session.add(user)
         db.session.commit()
 
@@ -218,13 +460,13 @@ def signup():
         sent = send_email(
             email,
             'KAPIQ — Please verify your email',
-            f"Hi {display_name},\n\nClick the link below to verify your KAPIQ account:\n\n{link}\n\nThis link works only once.\n\n— KAPIQ Team"
+            f"Hi {display_name},\n\nClick below to verify your KAPIQ account:\n\n{link}\n\n— KAPIQ Team"
         )
 
         if sent:
-            flash('Account created! Check your inbox (and spam/junk folder) for the verification link.')
+            flash('Account created! Check your inbox for the verification link.')
         else:
-            flash('Account created but we could not send a verification email. Contact support.')
+            flash('Account created but verification email failed. Contact support.')
         return redirect(url_for('login'))
 
     return render_template('signup.html')
@@ -238,19 +480,17 @@ def login():
 
         user = User.query.filter_by(email=email).first()
 
-        # check_password_hash compares plain text with the stored hash
-        if not user or not check_password_hash(user.password, password):
+        if not user or not check_password_hash(user.password_hash, password):
             flash('Invalid email or password.')
             return redirect(url_for('login'))
 
-        # Block login if email is not verified yet
         if not user.is_verified:
-            flash('Please verify your email first. Check your inbox for the verification link.')
+            flash('Please verify your email first.')
             return redirect(url_for('login'))
 
-        session.permanent = True
-        session['user_id'] = user.id
-        merge_guest_cart(user.id)
+        session.permanent   = True
+        session['user_id']  = user.user_id
+        merge_guest_cart(user.user_id)
         flash(f'Welcome back, {user.full_name}!', 'login_success')
         next_page = request.args.get('next') or request.form.get('next')
         if next_page == 'checkout':
@@ -269,25 +509,20 @@ def resend_verification():
         user.verify_token = token
         db.session.commit()
         link = url_for('verify_email', token=token, _external=True)
-        send_email(
-            email,
-            'ShopEasy — Verify your email',
-            f"Hi {user.name},\n\nHere is your new verification link:\n\n{link}\n\n— ShopEasy Team"
-        )
-    # Always show same message to avoid email enumeration
+        send_email(email, 'KAPIQ — Verify your email',
+                   f"Hi {user.full_name},\n\nNew verification link:\n\n{link}\n\n— KAPIQ Team")
     flash('If that email exists and is unverified, a new link has been sent.')
     return redirect(url_for('login'))
 
 
-# ── Google OAuth ─────────────────────────────────────────────────────────────
 @app.route('/auth/google')
 def google_login():
-    # Use env var so it works on both Render and locally
     redirect_uri = os.environ.get(
         'GOOGLE_REDIRECT_URI',
         url_for('google_callback', _external=True, _scheme='https')
     )
     return google.authorize_redirect(redirect_uri)
+
 
 @app.route('/auth/google/callback')
 def google_callback():
@@ -301,30 +536,33 @@ def google_callback():
         flash('Google login failed. Please try again.')
         return redirect(url_for('login'))
 
-    # Find existing user or create one (already verified via Google)
     user = User.query.filter_by(email=email).first()
     if not user:
-        user = User(name=name, email=email,
-                    password=generate_password_hash(secrets.token_hex(16)),
-                    is_verified=True, verify_token=None)
+        parts = name.split()
+        user = User(
+            email         = email,
+            password_hash = generate_password_hash(secrets.token_hex(16)),
+            first_name    = parts[0] if parts else '',
+            last_name     = ' '.join(parts[1:]) if len(parts) > 1 else '',
+            is_verified   = True,
+        )
         db.session.add(user)
         db.session.commit()
     elif not user.is_verified:
-        # Mark existing unverified account as verified since Google confirmed the email
         user.is_verified = True
         db.session.commit()
 
     session.permanent  = True
-    session['user_id'] = user.id
-    merge_guest_cart(user.id)
+    session['user_id'] = user.user_id
+    merge_guest_cart(user.user_id)
     return redirect(url_for('home'))
 
 
-# ── Facebook OAuth ────────────────────────────────────────────────────────────
 @app.route('/auth/facebook')
 def facebook_login():
     redirect_uri = url_for('facebook_callback', _external=True)
     return facebook.authorize_redirect(redirect_uri)
+
 
 @app.route('/auth/facebook/callback')
 def facebook_callback():
@@ -345,9 +583,14 @@ def facebook_callback():
 
     user = User.query.filter_by(email=email).first()
     if not user:
-        user = User(name=name, email=email,
-                    password=generate_password_hash(secrets.token_hex(16)),
-                    is_verified=True, verify_token=None)
+        parts = name.split()
+        user = User(
+            email         = email,
+            password_hash = generate_password_hash(secrets.token_hex(16)),
+            first_name    = parts[0] if parts else '',
+            last_name     = ' '.join(parts[1:]) if len(parts) > 1 else '',
+            is_verified   = True,
+        )
         db.session.add(user)
         db.session.commit()
     elif not user.is_verified:
@@ -355,8 +598,8 @@ def facebook_callback():
         db.session.commit()
 
     session.permanent  = True
-    session['user_id'] = user.id
-    merge_guest_cart(user.id)
+    session['user_id'] = user.user_id
+    merge_guest_cart(user.user_id)
     return redirect(url_for('home'))
 
 
@@ -369,15 +612,7 @@ def verify_email(token):
     user.is_verified  = True
     user.verify_token = None
     db.session.commit()
-    flash('Email verified! You are now fully verified.')
-    return redirect(url_for('home'))
-
-
-@app.route('/guest-login')
-def guest_login():
-    session['guest'] = True
-    if 'guest_cart' not in session:
-        session['guest_cart'] = {}
+    flash('Email verified! You can now log in.')
     return redirect(url_for('home'))
 
 
@@ -387,7 +622,6 @@ def logout():
     return redirect(url_for('login'))
 
 
-# ── Step 1: Enter email → receive OTP ────────────────────────────────────────
 @app.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():
     if request.method == 'POST':
@@ -400,24 +634,19 @@ def forgot_password():
         otp = str(random.randint(100000, 999999))
         session['otp']        = otp
         session['otp_email']  = email
-        session['otp_expiry'] = time.time() + 300   # 5-minute expiry
+        session['otp_expiry'] = time.time() + 300
 
-        sent = send_email(
-            email,
-            'ShopEasy — Your password reset OTP',
-            f"Hello,\n\nYour OTP for resetting your ShopEasy password is:\n\n  {otp}\n\nThis code is valid for 5 minutes. Do not share it with anyone.\n\n— ShopEasy Team"
-        )
+        sent = send_email(email, 'KAPIQ — Password Reset OTP',
+                          f"Your OTP: {otp}\n\nValid for 5 minutes. — KAPIQ Team")
         if not sent:
-            flash('Could not send email. Please check MAIL credentials in Render.')
+            flash('Could not send email. Please check MAIL credentials.')
             return redirect(url_for('forgot_password'))
-        flash(f'OTP sent to {email}. Check your inbox and spam folder.')
-
+        flash(f'OTP sent to {email}.')
         return redirect(url_for('verify_otp'))
 
     return render_template('forgot_password.html')
 
 
-# ── Step 2: Enter OTP ─────────────────────────────────────────────────────────
 @app.route('/verify-otp', methods=['GET', 'POST'])
 def verify_otp():
     if 'otp' not in session:
@@ -425,16 +654,13 @@ def verify_otp():
 
     if request.method == 'POST':
         entered = request.form['otp'].strip()
-
         if time.time() > session.get('otp_expiry', 0):
             session.pop('otp', None)
-            flash('OTP has expired. Please request a new one.')
+            flash('OTP expired. Request a new one.')
             return redirect(url_for('forgot_password'))
-
         if entered != session['otp']:
-            flash('Incorrect OTP. Please try again.')
+            flash('Incorrect OTP.')
             return redirect(url_for('verify_otp'))
-
         session['otp_verified'] = True
         session.pop('otp', None)
         return redirect(url_for('reset_password'))
@@ -442,7 +668,6 @@ def verify_otp():
     return render_template('verify_otp.html')
 
 
-# ── Step 3: Set new password ──────────────────────────────────────────────────
 @app.route('/reset-password', methods=['GET', 'POST'])
 def reset_password():
     if not session.get('otp_verified'):
@@ -453,25 +678,28 @@ def reset_password():
         new_password = request.form['new_password']
         user = User.query.filter_by(email=email).first()
         if user:
-            user.password = generate_password_hash(new_password)
+            user.password_hash = generate_password_hash(new_password)
             db.session.commit()
         session.pop('otp_verified', None)
         session.pop('otp_email', None)
-        flash('Password updated successfully. Please log in.')
+        flash('Password updated. Please log in.')
         return redirect(url_for('login'))
 
     return render_template('reset_password.html')
 
 
+# ── Profile ───────────────────────────────────────────────────────────────────
 @app.route('/profile')
 def profile_redirect():
     return redirect('/account')
+
 
 @app.route('/account', methods=['GET', 'POST'])
 def profile():
     user = current_user()
     if not user:
         return redirect(url_for('login'))
+
     if request.method == 'POST':
         action = request.form.get('action')
 
@@ -481,11 +709,10 @@ def profile():
             if first:
                 user.first_name = first
                 user.last_name  = last
-                user.name       = f"{first} {last}".strip()
             user.phone = request.form.get('phone', '').strip()
             new_pw = request.form.get('password', '').strip()
             if new_pw:
-                user.password = generate_password_hash(new_pw)
+                user.password_hash = generate_password_hash(new_pw)
             db.session.commit()
             flash('Account details updated.')
 
@@ -504,25 +731,25 @@ def profile():
                 user.email        = new_email
                 db.session.commit()
                 link = url_for('verify_email', token=token, _external=True, _scheme='https')
-                send_email(new_email, 'ShopEasy — Verify your new email',
-                           f'Hi {user.name},\n\nPlease verify your new email:\n{link}\n\nThis link works once.')
+                send_email(new_email, 'KAPIQ — Verify your new email',
+                           f'Hi {user.full_name},\n\nVerify your new email:\n{link}')
                 session.clear()
-                flash('Email changed. A verification link was sent to your new email. Please verify before logging in again.')
+                flash('Email changed. Verify your new email before logging in again.')
                 return redirect(url_for('login'))
 
         return redirect(url_for('profile'))
 
-    user_orders = Order.query.filter_by(user_id=user.id).order_by(Order.id.desc()).all()
-    addresses   = Address.query.filter_by(user_id=user.id).order_by(Address.is_default.desc()).all()
+    user_orders = Order.query.filter_by(user_id=user.user_id).order_by(Order.created_at.desc()).all()
+    addresses   = UserAddress.query.filter_by(user_id=user.user_id).order_by(UserAddress.is_default.desc()).all()
     return render_template('profile.html', user=user, orders=user_orders, addresses=addresses)
 
 
-@app.route('/account/order/<int:order_id>')
+@app.route('/account/order/<order_id>')
 def order_detail(order_id):
     user = current_user()
     if not user:
         return redirect(url_for('login'))
-    order = Order.query.filter_by(id=order_id, user_id=user.id).first_or_404()
+    order = Order.query.filter_by(order_id=order_id, user_id=user.user_id).first_or_404()
     return render_template('order_detail.html', user=user, order=order)
 
 
@@ -533,17 +760,17 @@ def add_address():
         return redirect(url_for('login'))
     make_default = request.form.get('is_default') == '1'
     if make_default:
-        Address.query.filter_by(user_id=user.id).update({'is_default': False})
-    addr = Address(
-        user_id    = user.id,
-        name       = request.form.get('name', '').strip(),
-        line1      = request.form.get('line1', '').strip(),
-        line2      = request.form.get('line2', '').strip(),
-        city       = request.form.get('city', '').strip(),
-        state      = request.form.get('state', '').strip(),
-        pincode    = request.form.get('pincode', '').strip(),
-        phone      = request.form.get('phone', '').strip(),
-        is_default = make_default,
+        UserAddress.query.filter_by(user_id=user.user_id).update({'is_default': False})
+    addr = UserAddress(
+        user_id     = user.user_id,
+        name        = request.form.get('name', '').strip(),
+        line1       = request.form.get('line1', '').strip(),
+        line2       = request.form.get('line2', '').strip() or None,
+        city        = request.form.get('city', '').strip(),
+        state       = request.form.get('state', '').strip(),
+        postal_code = request.form.get('pincode', '').strip(),
+        phone       = request.form.get('phone', '').strip() or None,
+        is_default  = make_default,
     )
     db.session.add(addr)
     db.session.commit()
@@ -551,25 +778,25 @@ def add_address():
     return redirect(url_for('profile') + '#addresses')
 
 
-@app.route('/account/addresses/delete/<int:addr_id>', methods=['POST'])
+@app.route('/account/addresses/delete/<addr_id>', methods=['POST'])
 def delete_address(addr_id):
     user = current_user()
     if not user:
         return redirect(url_for('login'))
-    addr = Address.query.filter_by(id=addr_id, user_id=user.id).first_or_404()
+    addr = UserAddress.query.filter_by(address_id=addr_id, user_id=user.user_id).first_or_404()
     db.session.delete(addr)
     db.session.commit()
     flash('Address removed.')
     return redirect(url_for('profile') + '#addresses')
 
 
-@app.route('/account/addresses/default/<int:addr_id>', methods=['POST'])
+@app.route('/account/addresses/default/<addr_id>', methods=['POST'])
 def set_default_address(addr_id):
     user = current_user()
     if not user:
         return redirect(url_for('login'))
-    Address.query.filter_by(user_id=user.id).update({'is_default': False})
-    addr = Address.query.filter_by(id=addr_id, user_id=user.id).first_or_404()
+    UserAddress.query.filter_by(user_id=user.user_id).update({'is_default': False})
+    addr = UserAddress.query.filter_by(address_id=addr_id, user_id=user.user_id).first_or_404()
     addr.is_default = True
     db.session.commit()
     return redirect(url_for('profile') + '#addresses')
@@ -580,42 +807,14 @@ def newsletter_subscribe():
     email = request.form.get('email', '').strip()
     if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
         return jsonify(success=False, message='Invalid email address.')
-    existing = NewsletterSubscriber.query.filter_by(email=email).first()
-    if existing:
+    if NewsletterSubscriber.query.filter_by(email=email).first():
         return jsonify(success=True, message='You are already subscribed!')
     db.session.add(NewsletterSubscriber(email=email))
     db.session.commit()
     return jsonify(success=True, message='Thanks for subscribing!')
 
 
-@app.route('/cart/data')
-def cart_data():
-    if 'user_id' not in session:
-        # Guest cart from session
-        result, total = [], 0
-        for pid_str, qty in session.get('guest_cart', {}).items():
-            p = Product.query.get(int(pid_str))
-            if p:
-                result.append({'id': p.id, 'name': p.name, 'price': p.price,
-                                'quantity': qty, 'subtotal': p.price * qty, 'image': p.image_url})
-                total += p.price * qty
-        return jsonify(items=result, total=total)
-
-    items = CartItem.query.filter_by(user_id=session['user_id']).all()
-    total = sum(i.product.price * i.quantity for i in items)
-    return jsonify(
-        items=[{
-            'id':       i.id,
-            'name':     i.product.name,
-            'price':    i.product.price,
-            'quantity': i.quantity,
-            'subtotal': i.product.price * i.quantity,
-            'image':    i.product.image_url,
-        } for i in items],
-        total=total
-    )
-
-
+# ── Static pages ──────────────────────────────────────────────────────────────
 @app.route('/about')
 def about():
     return render_template('pages/about.html', user=current_user())
@@ -638,88 +837,113 @@ def contact():
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  HOME — product listing
+#  HOME
 # ═════════════════════════════════════════════════════════════════════════════
-
-@app.route('/product/<int:product_id>')
-def product_detail(product_id):
-    product = Product.query.get_or_404(product_id)
-    in_wishlist = False
-    if 'user_id' in session:
-        in_wishlist = bool(Wishlist.query.filter_by(user_id=session['user_id'], product_id=product_id).first())
-    # Variants = other products in same category
-    variants = []
-    if product.category:
-        variants = Product.query.filter(
-            Product.category == product.category,
-            Product.is_active == True
-        ).all()
-    related = Product.query.filter(
-        Product.id != product_id,
-        Product.category != product.category,
-        Product.is_active == True
-    ).limit(4).all()
-    from datetime import datetime, timedelta
-    delivery_date = (datetime.now() + timedelta(days=7)).strftime('%A, %d %b')
-    return render_template('product_detail.html', product=product, user=current_user(),
-                           in_wishlist=in_wishlist, related=related,
-                           variants=variants, delivery_date=delivery_date)
-
 
 @app.route('/')
 def home():
     q    = request.args.get('q', '').strip()
     sort = request.args.get('sort', '')
 
-    query = Product.query
+    query = Product.query.filter_by(is_active=True).filter(Product.deleted_at == None)
     if q:
         query = query.filter(
             Product.name.ilike(f'%{q}%') | Product.description.ilike(f'%{q}%')
         )
-    if sort == 'low':
-        query = query.order_by(Product.price.asc())
-    elif sort == 'high':
-        query = query.order_by(Product.price.desc())
 
     products = query.all()
+
+    # Sort by variant price via Python (works across SQLite and PostgreSQL)
+    if sort == 'low':
+        products = sorted(products, key=lambda p: p.price)
+    elif sort == 'high':
+        products = sorted(products, key=lambda p: p.price, reverse=True)
+
     wishlist_ids = []
     if 'user_id' in session:
         wishlist_ids = [w.product_id for w in Wishlist.query.filter_by(user_id=session['user_id']).all()]
-    return render_template('home.html', products=products, user=current_user(), q=q, sort=sort, wishlist_ids=wishlist_ids)
+
+    return render_template('home.html', products=products, user=current_user(),
+                           q=q, sort=sort, wishlist_ids=wishlist_ids)
+
+
+@app.route('/product/<product_id>')
+def product_detail(product_id):
+    product = Product.query.filter_by(product_id=product_id, is_active=True).first_or_404()
+    in_wishlist = False
+    if 'user_id' in session:
+        in_wishlist = bool(Wishlist.query.filter_by(
+            user_id=session['user_id'], product_id=product_id
+        ).first())
+
+    variants = Product.query.filter_by(
+        category_id=product.category_id, is_active=True
+    ).filter(Product.deleted_at == None).all()
+
+    related = Product.query.filter(
+        Product.product_id != product_id,
+        Product.category_id != product.category_id,
+        Product.is_active == True,
+        Product.deleted_at == None
+    ).limit(4).all()
+
+    from datetime import datetime, timedelta
+    delivery_date = (datetime.now() + timedelta(days=7)).strftime('%A, %d %b')
+
+    return render_template('product_detail.html', product=product, user=current_user(),
+                           in_wishlist=in_wishlist, related=related,
+                           variants=variants, delivery_date=delivery_date)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
 #  CART
 # ═════════════════════════════════════════════════════════════════════════════
 
-@app.route('/cart/add/<int:product_id>')
+@app.route('/cart/data')
+def cart_data():
+    cart = _get_cart_no_create()
+    if not cart:
+        return jsonify(items=[], total=0)
+
+    items = cart.items.all()
+    total = sum(float(i.variant.price) * i.quantity for i in items if i.variant)
+    result = []
+    for i in items:
+        if not i.variant:
+            continue
+        result.append({
+            'id':       i.cart_item_id,
+            'name':     i.variant.product.name if i.variant.product else '',
+            'price':    float(i.variant.price),
+            'quantity': i.quantity,
+            'subtotal': float(i.variant.price) * i.quantity,
+            'image':    i.variant.product.image_url if i.variant.product else '',
+        })
+    return jsonify(items=result, total=total)
+
+
+@app.route('/cart/add/<product_id>')
 def add_to_cart(product_id):
-    if 'user_id' in session:
-        user_id = session['user_id']
-        item = CartItem.query.filter_by(user_id=user_id, product_id=product_id).first()
-        if item:
-            item.quantity += 1
-        else:
-            db.session.add(CartItem(user_id=user_id, product_id=product_id, quantity=1))
-        db.session.commit()
+    product = Product.query.filter_by(product_id=product_id, is_active=True).first_or_404()
+    variant = product.default_variant
+    if not variant:
+        flash('This product is unavailable.')
+        return redirect(request.referrer or url_for('home'))
+
+    cart = get_or_create_cart()
+    item = CartItem.query.filter_by(cart_id=cart.cart_id, variant_id=variant.variant_id).first()
+    if item:
+        item.quantity += 1
     else:
-        # Guest — store in session
-        cart = session.get('guest_cart', {})
-        key  = str(product_id)
-        cart[key] = cart.get(key, 0) + 1
-        session['guest_cart'] = cart
-        session.modified = True
-
-    next_url = request.referrer or url_for('home')
-    return redirect(next_url)
+        db.session.add(CartItem(
+            cart_id=cart.cart_id, variant_id=variant.variant_id, quantity=1
+        ))
+    db.session.commit()
+    return redirect(request.referrer or url_for('home'))
 
 
-# ── Update quantity for logged-in users ───────────────────────────────────────
-@app.route('/cart/update/<int:item_id>/<action>')
+@app.route('/cart/update/<item_id>/<action>')
 def update_cart(item_id, action):
-    if not current_user():
-        return redirect(url_for('login'))
-
     item = CartItem.query.get_or_404(item_id)
     if action == 'increase':
         item.quantity += 1
@@ -734,23 +958,7 @@ def update_cart(item_id, action):
     return redirect(url_for('cart'))
 
 
-# ── Update quantity for guests ────────────────────────────────────────────────
-@app.route('/cart/update-guest/<int:product_id>/<action>')
-def update_guest_cart(product_id, action):
-    cart = session.get('guest_cart', {})
-    key  = str(product_id)
-    if action == 'increase':
-        cart[key] = cart.get(key, 0) + 1
-    elif action == 'decrease':
-        if cart.get(key, 1) > 1:
-            cart[key] -= 1
-        else:
-            cart.pop(key, None)
-    session['guest_cart'] = cart
-    return redirect(url_for('cart'))
-
-
-@app.route('/cart/remove/<int:item_id>')
+@app.route('/cart/remove/<item_id>')
 def remove_from_cart(item_id):
     item = CartItem.query.get_or_404(item_id)
     db.session.delete(item)
@@ -758,30 +966,44 @@ def remove_from_cart(item_id):
     return redirect(url_for('cart'))
 
 
-@app.route('/cart/remove-guest/<int:product_id>')
+# Keep legacy guest routes pointing to the same handlers (both now DB-based)
+@app.route('/cart/update-guest/<product_id>/<action>')
+def update_guest_cart(product_id, action):
+    cart = _get_cart_no_create()
+    if cart:
+        product = Product.query.get(product_id)
+        if product and product.default_variant:
+            item = CartItem.query.filter_by(
+                cart_id=cart.cart_id, variant_id=product.default_variant.variant_id
+            ).first()
+            if item:
+                return update_cart(item.cart_item_id, action)
+    return redirect(url_for('cart'))
+
+
+@app.route('/cart/remove-guest/<product_id>')
 def remove_guest_cart(product_id):
-    cart = session.get('guest_cart', {})
-    cart.pop(str(product_id), None)
-    session['guest_cart'] = cart
+    cart = _get_cart_no_create()
+    if cart:
+        product = Product.query.get(product_id)
+        if product and product.default_variant:
+            item = CartItem.query.filter_by(
+                cart_id=cart.cart_id, variant_id=product.default_variant.variant_id
+            ).first()
+            if item:
+                db.session.delete(item)
+                db.session.commit()
     return redirect(url_for('cart'))
 
 
 @app.route('/cart')
 def cart():
-    if 'user_id' in session:
-        items = CartItem.query.filter_by(user_id=session['user_id']).all()
-        total = sum(i.product.price * i.quantity for i in items)
-        return render_template('cart.html', items=items, total=total, user=current_user(), is_guest=False)
-
-    # Guest — read from session
-    guest_cart = session.get('guest_cart', {})
-    items, total = [], 0
-    for pid_str, qty in guest_cart.items():
-        p = Product.query.get(int(pid_str))
-        if p:
-            items.append({'product': p, 'quantity': qty, 'id': p.id})
-            total += p.price * qty
-    return render_template('cart.html', items=items, total=total, user=None, is_guest=True)
+    cart_obj   = _get_cart_no_create()
+    is_guest   = 'user_id' not in session
+    items      = cart_obj.items.all() if cart_obj else []
+    total      = sum(float(i.variant.price) * i.quantity for i in items if i.variant)
+    return render_template('cart.html', items=items, total=total,
+                           user=current_user(), is_guest=is_guest)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -796,7 +1018,7 @@ def wishlist():
     return render_template('wishlist.html', items=items, user=current_user())
 
 
-@app.route('/wishlist/add/<int:product_id>')
+@app.route('/wishlist/add/<product_id>')
 def wishlist_add(product_id):
     if 'user_id' not in session:
         return redirect(url_for('login'))
@@ -807,11 +1029,13 @@ def wishlist_add(product_id):
     return redirect(request.referrer or url_for('home'))
 
 
-@app.route('/wishlist/remove/<int:product_id>')
+@app.route('/wishlist/remove/<product_id>')
 def wishlist_remove(product_id):
     if 'user_id' not in session:
         return redirect(url_for('login'))
-    item = Wishlist.query.filter_by(user_id=session['user_id'], product_id=product_id).first()
+    item = Wishlist.query.filter_by(
+        user_id=session['user_id'], product_id=product_id
+    ).first()
     if item:
         db.session.delete(item)
         db.session.commit()
@@ -819,7 +1043,7 @@ def wishlist_remove(product_id):
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  CHECKOUT
+#  CHECKOUT  (COD — Razorpay integration done separately)
 # ═════════════════════════════════════════════════════════════════════════════
 
 @app.route('/checkout', methods=['GET'])
@@ -828,117 +1052,108 @@ def checkout():
         flash('Please log in or create an account to complete your order.')
         return redirect(url_for('login', next='checkout'))
 
-    user_id = session['user_id']
-    items   = CartItem.query.filter_by(user_id=user_id).all()
+    user_id  = session['user_id']
+    cart_obj = _get_cart_no_create()
+    items    = cart_obj.items.all() if cart_obj else []
+
     if not items:
         flash('Your cart is empty.')
         return redirect(url_for('cart'))
 
     user      = current_user()
-    total     = sum(i.product.price * i.quantity for i in items)
-    addresses = Address.query.filter_by(user_id=user_id).order_by(Address.is_default.desc()).all()
-    razorpay_key = os.environ.get('RAZORPAY_KEY_ID', '')
+    total     = sum(float(i.variant.price) * i.quantity for i in items if i.variant)
+    addresses = UserAddress.query.filter_by(user_id=user_id).order_by(UserAddress.is_default.desc()).all()
     return render_template('checkout.html', items=items, total=total,
-                           user=user, addresses=addresses, razorpay_key=razorpay_key)
+                           user=user, addresses=addresses)
 
 
-@app.route('/checkout/create-order', methods=['POST'])
-def create_razorpay_order():
-    if not current_user():
+@app.route('/checkout/place-order', methods=['POST'])
+def place_order():
+    if 'user_id' not in session:
         return jsonify(error='Not logged in'), 401
 
-    user_id = session['user_id']
-    items   = CartItem.query.filter_by(user_id=user_id).all()
+    user_id  = session['user_id']
+    cart_obj = _get_cart_no_create()
+    items    = cart_obj.items.all() if cart_obj else []
+
     if not items:
         return jsonify(error='Cart is empty'), 400
 
-    total = sum(i.product.price * i.quantity for i in items)
-    amount_paise = int(total * 100)  # Razorpay uses paise (1 INR = 100 paise)
+    ship_name  = request.form.get('ship_name', '').strip()
+    ship_line1 = request.form.get('ship_line1', '').strip()
+    ship_line2 = request.form.get('ship_line2', '').strip() or None
+    ship_city  = request.form.get('ship_city', '').strip()
+    ship_state = request.form.get('ship_state', '').strip()
+    ship_pin   = request.form.get('ship_pin', '').strip()
 
-    try:
-        client = get_razorpay_client()
-        rz_order = client.order.create({
-            'amount':   amount_paise,
-            'currency': 'INR',
-            'receipt':  f'order_user_{user_id}',
-            'payment_capture': 1,
-        })
-        session['pending_address'] = request.json.get('address', '')
-        return jsonify(
-            razorpay_order_id = rz_order['id'],
-            amount            = amount_paise,
-            currency          = 'INR',
-        )
-    except Exception as e:
-        app.logger.error(f'Razorpay order creation failed: {e}')
-        return jsonify(error='Payment gateway error. Please try again.'), 500
+    if not all([ship_name, ship_line1, ship_city, ship_state, ship_pin]):
+        flash('Please fill in all required shipping fields.')
+        return redirect(url_for('checkout'))
 
-
-@app.route('/checkout/verify-payment', methods=['POST'])
-def verify_payment():
-    if not current_user():
-        return jsonify(error='Not logged in'), 401
-
-    data               = request.json
-    rz_order_id        = data.get('razorpay_order_id', '')
-    rz_payment_id      = data.get('razorpay_payment_id', '')
-    rz_signature       = data.get('razorpay_signature', '')
-    address            = data.get('address', session.get('pending_address', ''))
-
-    # Verify HMAC-SHA256 signature
-    key_secret = os.environ.get('RAZORPAY_KEY_SECRET', '').encode()
-    msg        = f'{rz_order_id}|{rz_payment_id}'.encode()
-    expected   = hmac.new(key_secret, msg, hashlib.sha256).hexdigest()
-
-    if not hmac.compare_digest(expected, rz_signature):
-        return jsonify(error='Payment verification failed.'), 400
-
-    user_id = session['user_id']
-    items   = CartItem.query.filter_by(user_id=user_id).all()
-    if not items:
-        return jsonify(error='Cart is empty'), 400
-
-    total = sum(i.product.price * i.quantity for i in items)
+    subtotal = sum(float(i.variant.price) * i.quantity for i in items if i.variant)
 
     order = Order(
-        user_id            = user_id,
-        total              = total,
-        address            = address,
-        payment_status     = 'Paid',
-        fulfillment_status = 'Unfulfilled',
-        status             = 'Confirmed',
+        user_id              = user_id,
+        order_number         = generate_order_number(),
+        status               = 'pending',
+        currency             = 'INR',
+        subtotal             = subtotal,
+        discount_amount      = 0,
+        tax_amount           = 0,
+        shipping_amount      = 0,
+        total_amount         = subtotal,
+        ship_to_name         = ship_name,
+        ship_to_line1        = ship_line1,
+        ship_to_line2        = ship_line2,
+        ship_to_city         = ship_city,
+        ship_to_state        = ship_state,
+        ship_to_postal_code  = ship_pin,
+        ship_to_country_code = 'IN',
     )
     db.session.add(order)
     db.session.flush()
 
     for i in items:
+        if not i.variant:
+            continue
         db.session.add(OrderItem(
-            order_id     = order.id,
-            product_id   = i.product_id,
-            product_name = i.product.name,
-            quantity     = i.quantity,
-            price        = i.product.price,
+            order_id      = order.order_id,
+            variant_id    = i.variant.variant_id,
+            product_name  = i.variant.product.name if i.variant.product else '',
+            variant_sku   = i.variant.sku,
+            variant_label = i.variant.variant_label,
+            unit_price    = i.variant.price,
+            quantity      = i.quantity,
+            line_total    = float(i.variant.price) * i.quantity,
         ))
 
-    db.session.add(Payment(
-        order_id            = order.id,
-        razorpay_order_id   = rz_order_id,
-        razorpay_payment_id = rz_payment_id,
-        amount              = total,
-        currency            = 'INR',
-        status              = 'succeeded',
+    db.session.add(OrderStatusHistory(
+        order_id        = order.order_id,
+        status          = 'pending',
+        previous_status = None,
+        note            = 'Order placed',
     ))
 
-    CartItem.query.filter_by(user_id=user_id).delete()
-    session.pop('pending_address', None)
+    # Clear cart
+    db.session.delete(cart_obj)
+    session.pop('cart_token', None)
+
     db.session.commit()
 
-    return jsonify(success=True, order_id=order.id)
+    flash(f'Order {order.order_number} placed successfully! We will contact you to confirm.')
+    return redirect(url_for('profile') + '#orders')
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-#  MY ORDERS
-# ═════════════════════════════════════════════════════════════════════════════
+# Keep old Razorpay routes stub (will be properly integrated later)
+@app.route('/checkout/create-order', methods=['POST'])
+def create_razorpay_order():
+    return jsonify(error='Payment gateway not configured yet. Please use Place Order.'), 503
+
+
+@app.route('/checkout/verify-payment', methods=['POST'])
+def verify_payment():
+    return jsonify(error='Payment gateway not configured yet.'), 503
+
 
 @app.route('/orders')
 def orders():
@@ -946,11 +1161,9 @@ def orders():
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  ADMIN ROUTES
-#  All routes start with /admin — only accessible if session['is_admin'] is set
+#  ADMIN
 # ═════════════════════════════════════════════════════════════════════════════
 
-# ── Helper: block non-admins ──────────────────────────────────────────────────
 def admin_required():
     return session.get('is_admin') is True
 
@@ -958,18 +1171,17 @@ def admin_required():
 @app.route('/admin/login', methods=['GET', 'POST'])
 def admin_login():
     if request.method == 'POST':
-        # Read credentials from file if it exists, otherwise use defaults
         if os.path.exists('admin_credentials.txt'):
             with open('admin_credentials.txt') as f:
-                lines        = f.read().splitlines()
-                saved_user   = lines[0]
-                saved_pass   = lines[1]
+                lines      = f.read().splitlines()
+                saved_user = lines[0]
+                saved_pass = lines[1]
         else:
             saved_user = 'admin'
             saved_pass = 'admin@yash@12345'
 
         if request.form['username'] == saved_user and request.form['password'] == saved_pass:
-            session.permanent = True
+            session.permanent   = True
             session['is_admin'] = True
             return redirect(url_for('admin_dashboard'))
         flash('Wrong username or password.')
@@ -982,54 +1194,44 @@ def admin_logout():
     return redirect(url_for('admin_login'))
 
 
-# ── Change admin password — logs out immediately after saving ─────────────────
 @app.route('/admin/change-password', methods=['GET', 'POST'])
 def admin_change_password():
     if not admin_required():
         return redirect(url_for('admin_login'))
 
     if request.method == 'POST':
-        new_username = request.form['username']
-        new_password = request.form['password']
-
-        # Write new credentials to a file so they persist across restarts
         with open('admin_credentials.txt', 'w') as f:
-            f.write(f'{new_username}\n{new_password}')
-
-        # Log out immediately so new password takes effect
+            f.write(f"{request.form['username']}\n{request.form['password']}")
         session.pop('is_admin', None)
-        flash('Password changed. Please log in with your new credentials.')
+        flash('Password changed. Please log in with new credentials.')
         return redirect(url_for('admin_login'))
 
     return render_template('admin/change_password.html')
 
 
-# ── Dashboard ─────────────────────────────────────────────────────────────────
 @app.route('/admin')
 def admin_dashboard():
     if not admin_required():
         return redirect(url_for('admin_login'))
 
     stats = {
-        'products' : Product.query.count(),
+        'products' : Product.query.filter_by(is_active=True).count(),
         'orders'   : Order.query.count(),
         'users'    : User.query.count(),
-        'revenue'  : db.session.query(db.func.sum(Order.total)).scalar() or 0,
+        'revenue'  : db.session.query(db.func.sum(Order.total_amount)).scalar() or 0,
     }
-    recent_orders = Order.query.order_by(Order.id.desc()).limit(5).all()
+    recent_orders = Order.query.order_by(Order.created_at.desc()).limit(5).all()
     return render_template('admin/dashboard.html', stats=stats, recent_orders=recent_orders)
 
 
-# ── Products list ─────────────────────────────────────────────────────────────
 @app.route('/admin/products')
 def admin_products():
     if not admin_required():
         return redirect(url_for('admin_login'))
-    products = Product.query.all()
+    products = Product.query.filter(Product.deleted_at == None).all()
     return render_template('admin/products.html', products=products)
 
 
-# ── Add product ───────────────────────────────────────────────────────────────
 @app.route('/admin/products/add', methods=['GET', 'POST'])
 def admin_add_product():
     if not admin_required():
@@ -1037,11 +1239,10 @@ def admin_add_product():
 
     if request.method == 'POST':
         name        = request.form['name']
-        description = request.form['description']
+        description = request.form.get('description', '')
         price       = float(request.form['price'])
-        stock       = int(request.form['stock'])
+        stock       = int(request.form.get('stock', 10))
 
-        # Handle image upload if a file was provided
         image_url = request.form.get('image_url', '')
         file = request.files.get('image_file')
         if file and allowed_file(file.filename):
@@ -1049,20 +1250,54 @@ def admin_add_product():
             file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
             image_url = f'/static/images/{filename}'
 
-        compare_price     = request.form.get('compare_price')
+        compare_price = request.form.get('compare_price')
+        cat   = get_or_create_category(request.form.get('category', '').strip() or 'General')
+        brand = get_or_create_brand(request.form.get('brand', '').strip() or None)
+
+        slug = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+        base = slug
+        i = 0
+        while Product.query.filter_by(slug=slug).first():
+            i += 1
+            slug = f"{base}-{i}"
+
         product = Product(
+            category_id       = cat.category_id,
+            brand_id          = brand.brand_id if brand else None,
             name              = name,
+            slug              = slug,
             description       = description,
             short_description = request.form.get('short_description', ''),
-            price             = price,
-            compare_price     = float(compare_price) if compare_price else None,
-            sku               = request.form.get('sku', '').strip() or None,
-            brand             = request.form.get('brand', '').strip(),
-            category          = request.form.get('category', '').strip(),
-            stock             = stock,
-            image_url         = image_url,
         )
         db.session.add(product)
+        db.session.flush()
+
+        if image_url:
+            db.session.add(ProductImage(
+                product_id=product.product_id, url=image_url,
+                alt_text=name, is_primary=True
+            ))
+
+        sku = (request.form.get('sku', '').strip() or
+               f"SKU-{product.product_id[:8].upper()}")
+        if ProductVariant.query.filter_by(sku=sku).first():
+            sku = f"{sku}-{product.product_id[:4]}"
+
+        variant = ProductVariant(
+            product_id    = product.product_id,
+            sku           = sku,
+            price         = price,
+            compare_price = float(compare_price) if compare_price else None,
+        )
+        db.session.add(variant)
+        db.session.flush()
+
+        wh = get_or_create_warehouse()
+        db.session.add(Inventory(
+            variant_id=variant.variant_id, warehouse_id=wh.warehouse_id,
+            quantity=stock, reserved=0
+        ))
+
         db.session.commit()
         flash('Product added.')
         return redirect(url_for('admin_products'))
@@ -1070,33 +1305,88 @@ def admin_add_product():
     return render_template('admin/product_form.html', product=None)
 
 
-# ── Edit product ──────────────────────────────────────────────────────────────
-@app.route('/admin/products/edit/<int:product_id>', methods=['GET', 'POST'])
+@app.route('/admin/products/edit/<product_id>', methods=['GET', 'POST'])
 def admin_edit_product(product_id):
     if not admin_required():
         return redirect(url_for('admin_login'))
 
-    product = Product.query.get_or_404(product_id)
+    product = Product.query.filter_by(product_id=product_id).first_or_404()
+    variant = product.default_variant
 
     if request.method == 'POST':
+        cat   = get_or_create_category(request.form.get('category', '').strip() or 'General')
+        brand = get_or_create_brand(request.form.get('brand', '').strip() or None)
+
         product.name              = request.form['name']
-        product.description       = request.form['description']
+        product.description       = request.form.get('description', '')
         product.short_description = request.form.get('short_description', '')
-        product.price             = float(request.form['price'])
-        product.stock             = int(request.form['stock'])
-        compare_price             = request.form.get('compare_price')
-        product.compare_price     = float(compare_price) if compare_price else None
-        product.sku               = request.form.get('sku', '').strip() or None
-        product.brand             = request.form.get('brand', '').strip()
-        product.category          = request.form.get('category', '').strip()
+        product.category_id       = cat.category_id
+        product.brand_id          = brand.brand_id if brand else None
+
+        compare_price = request.form.get('compare_price')
+
+        if variant:
+            variant.price         = float(request.form['price'])
+            variant.compare_price = float(compare_price) if compare_price else None
+            new_sku = request.form.get('sku', '').strip()
+            if new_sku and new_sku != variant.sku:
+                if not ProductVariant.query.filter(
+                    ProductVariant.sku == new_sku,
+                    ProductVariant.variant_id != variant.variant_id
+                ).first():
+                    variant.sku = new_sku
+        else:
+            sku = (request.form.get('sku', '').strip() or
+                   f"SKU-{product.product_id[:8].upper()}")
+            v = ProductVariant(
+                product_id    = product.product_id,
+                sku           = sku,
+                price         = float(request.form['price']),
+                compare_price = float(compare_price) if compare_price else None,
+            )
+            db.session.add(v)
+            db.session.flush()
+            wh = get_or_create_warehouse()
+            db.session.add(Inventory(
+                variant_id=v.variant_id, warehouse_id=wh.warehouse_id,
+                quantity=int(request.form.get('stock', 10)), reserved=0
+            ))
+
+        # Update stock on inventory
+        if variant:
+            inv = Inventory.query.filter_by(variant_id=variant.variant_id).first()
+            if inv:
+                inv.quantity = int(request.form.get('stock', inv.quantity))
+            else:
+                wh = get_or_create_warehouse()
+                db.session.add(Inventory(
+                    variant_id=variant.variant_id, warehouse_id=wh.warehouse_id,
+                    quantity=int(request.form.get('stock', 10)), reserved=0
+                ))
 
         file = request.files.get('image_file')
         if file and allowed_file(file.filename):
-            filename          = secure_filename(file.filename)
+            filename = secure_filename(file.filename)
             file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-            product.image_url = f'/static/images/{filename}'
+            new_url = f'/static/images/{filename}'
+            img = ProductImage.query.filter_by(product_id=product.product_id, is_primary=True).first()
+            if img:
+                img.url = new_url
+            else:
+                db.session.add(ProductImage(
+                    product_id=product.product_id, url=new_url,
+                    alt_text=product.name, is_primary=True
+                ))
         elif request.form.get('image_url'):
-            product.image_url = request.form['image_url']
+            new_url = request.form['image_url']
+            img = ProductImage.query.filter_by(product_id=product.product_id, is_primary=True).first()
+            if img:
+                img.url = new_url
+            else:
+                db.session.add(ProductImage(
+                    product_id=product.product_id, url=new_url,
+                    alt_text=product.name, is_primary=True
+                ))
 
         db.session.commit()
         flash('Product updated.')
@@ -1105,149 +1395,78 @@ def admin_edit_product(product_id):
     return render_template('admin/product_form.html', product=product)
 
 
-# ── Delete product ────────────────────────────────────────────────────────────
-@app.route('/admin/products/delete/<int:product_id>')
+@app.route('/admin/products/delete/<product_id>')
 def admin_delete_product(product_id):
     if not admin_required():
         return redirect(url_for('admin_login'))
 
-    product = Product.query.get_or_404(product_id)
-    db.session.delete(product)
+    product = Product.query.filter_by(product_id=product_id).first_or_404()
+    product.is_active  = False
+    product.deleted_at = db.func.now()
     db.session.commit()
     flash('Product deleted.')
     return redirect(url_for('admin_products'))
 
 
-# ── Orders list ───────────────────────────────────────────────────────────────
 @app.route('/admin/orders')
 def admin_orders():
     if not admin_required():
         return redirect(url_for('admin_login'))
-    all_orders = Order.query.order_by(Order.id.desc()).all()
+    all_orders = Order.query.order_by(Order.created_at.desc()).all()
     return render_template('admin/orders.html', orders=all_orders)
 
 
-# ── Update order status ───────────────────────────────────────────────────────
-@app.route('/admin/orders/status/<int:order_id>', methods=['POST'])
+@app.route('/admin/orders/status/<order_id>', methods=['POST'])
 def admin_update_status(order_id):
     if not admin_required():
         return redirect(url_for('admin_login'))
 
-    order        = Order.query.get_or_404(order_id)
-    order.status = request.form['status']
+    order          = Order.query.filter_by(order_id=order_id).first_or_404()
+    prev_status    = order.status
+    order.status   = request.form['status']
+    db.session.add(OrderStatusHistory(
+        order_id        = order.order_id,
+        status          = order.status,
+        previous_status = prev_status,
+        note            = f'Status changed by admin',
+    ))
     db.session.commit()
-    flash(f'Order #{order_id} updated to {order.status}.')
+    flash(f'Order {order.order_number} updated to {order.status}.')
     return redirect(url_for('admin_orders'))
 
 
-# ── Users list ────────────────────────────────────────────────────────────────
 @app.route('/admin/users')
 def admin_users():
     if not admin_required():
         return redirect(url_for('admin_login'))
-    users = User.query.all()
+    users = User.query.filter(User.deleted_at == None).all()
     return render_template('admin/users.html', users=users)
 
 
-# ── Delete user (also removes their cart and orders) ──────────────────────────
-@app.route('/admin/users/delete/<int:user_id>', methods=['POST'])
+@app.route('/admin/users/delete/<user_id>', methods=['POST'])
 def admin_delete_user(user_id):
     if not admin_required():
         return redirect(url_for('admin_login'))
 
-    user = User.query.get_or_404(user_id)
-
-    # Delete related cart items and orders first to avoid foreign key errors
-    CartItem.query.filter_by(user_id=user_id).delete()
-    for order in Order.query.filter_by(user_id=user_id).all():
-        OrderItem.query.filter_by(order_id=order.id).delete()
-    Order.query.filter_by(user_id=user_id).delete()
-
-    db.session.delete(user)
+    user = User.query.filter_by(user_id=user_id).first_or_404()
+    # Soft delete
+    user.deleted_at = db.func.now()
+    user.is_active  = False
     db.session.commit()
-    flash(f'User {user.name} deleted.')
+    flash(f'User {user.full_name} deactivated.')
     return redirect(url_for('admin_users'))
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  ENTRY POINT
+#  STARTUP
 # ═════════════════════════════════════════════════════════════════════════════
 
-# ── Create tables on startup — works on both Render and locally ───────────────
-# Also runs a safe migration to add any missing columns to existing tables
 with app.app_context():
     db.create_all()
-
-    # Migration: add is_verified and verify_token columns if they don't exist yet
-    # (db.create_all won't add new columns to existing tables)
-    with db.engine.connect() as conn:
-        try:
-            conn.execute(db.text('ALTER TABLE "user" ADD COLUMN is_verified BOOLEAN DEFAULT FALSE'))
-            conn.commit()
-            app.logger.info('Migration: added is_verified column')
-        except Exception:
-            pass  # column already exists — safe to ignore
-        try:
-            conn.execute(db.text('ALTER TABLE "user" ADD COLUMN verify_token VARCHAR(100)'))
-            conn.commit()
-            app.logger.info('Migration: added verify_token column')
-        except Exception:
-            pass
-        # user columns
-        for col in [
-            'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS phone VARCHAR(20)',
-            'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS first_name VARCHAR(100)',
-            'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS last_name VARCHAR(100)',
-            'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS role VARCHAR(20) DEFAULT \'customer\'',
-            'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE',
-        ]:
-            try: conn.execute(db.text(col)); conn.commit()
-            except Exception: pass
-
-        # product columns
-        for col in [
-            'ALTER TABLE product ADD COLUMN IF NOT EXISTS short_description VARCHAR(500)',
-            'ALTER TABLE product ADD COLUMN IF NOT EXISTS compare_price FLOAT',
-            'ALTER TABLE product ADD COLUMN IF NOT EXISTS sku VARCHAR(100)',
-            'ALTER TABLE product ADD COLUMN IF NOT EXISTS brand VARCHAR(100)',
-            'ALTER TABLE product ADD COLUMN IF NOT EXISTS category VARCHAR(100)',
-            'ALTER TABLE product ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE',
-        ]:
-            try: conn.execute(db.text(col)); conn.commit()
-            except Exception: pass
-
-        # order columns
-        for col in [
-            'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS payment_status VARCHAR(50) DEFAULT \'Paid\'',
-            'ALTER TABLE "order" ADD COLUMN IF NOT EXISTS fulfillment_status VARCHAR(50) DEFAULT \'Unfulfilled\'',
-        ]:
-            try: conn.execute(db.text(col)); conn.commit()
-            except Exception: pass
-
-        # order_item snapshot column
-        try:
-            conn.execute(db.text('ALTER TABLE order_item ADD COLUMN IF NOT EXISTS product_name VARCHAR(200)'))
-            conn.commit()
-        except Exception: pass
-
-        # wishlist table — db.create_all() handles new DBs; this covers existing ones
-        try:
-            conn.execute(db.text('''
-                CREATE TABLE IF NOT EXISTS wishlist (
-                    id SERIAL PRIMARY KEY,
-                    user_id INTEGER NOT NULL REFERENCES "user"(id),
-                    product_id INTEGER NOT NULL REFERENCES product(id)
-                )
-            '''))
-            conn.commit()
-        except Exception:
-            pass
-
-    # Mark all existing users (who have no verify_token) as verified
-    # so they aren't locked out after the verification feature was added
+    migrate_old_data()
+    # Mark existing unverified users (no token) as verified so they aren't locked out
     User.query.filter_by(verify_token=None, is_verified=False).update({'is_verified': True})
     db.session.commit()
-
     seed_products()
 
 if __name__ == '__main__':

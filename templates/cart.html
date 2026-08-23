@@ -1,4 +1,4 @@
-<!-- cart.html — Shows all items in the cart (works for both logged-in users and guests) -->
+<!-- cart.html — Cart page (DB-based for all users including guests) -->
 {% extends 'base.html' %}
 {% block title %}Cart{% endblock %}
 
@@ -27,46 +27,31 @@
     <tbody>
       {% for item in items %}
       <tr>
-        <td>{{ item.product.name }}</td>
-        <td>₹{{ item.product.price }}</td>
+        <td>{{ item.product.name if item.product else '—' }}</td>
+        <td>₹{{ item.price | int }}</td>
         <td>
           <div style="display:flex; align-items:center; gap:10px;">
-
-            {% if is_guest %}
-            <a href="{{ url_for('update_guest_cart', product_id=item.id, action='decrease') }}"
-            {% else %}
             <a href="{{ url_for('update_cart', item_id=item.id, action='decrease') }}"
-            {% endif %}
                style="width:28px; height:28px; border:1px solid #ddd; border-radius:6px;
                       display:flex; align-items:center; justify-content:center;
                       font-size:1rem; font-weight:700; color:#333; text-decoration:none;">−</a>
-
             <span style="font-weight:600; min-width:20px; text-align:center;">{{ item.quantity }}</span>
-
-            {% if is_guest %}
-            <a href="{{ url_for('update_guest_cart', product_id=item.id, action='increase') }}"
-            {% else %}
             <a href="{{ url_for('update_cart', item_id=item.id, action='increase') }}"
-            {% endif %}
                style="width:28px; height:28px; border:1px solid #ddd; border-radius:6px;
                       display:flex; align-items:center; justify-content:center;
                       font-size:1rem; font-weight:700; color:#333; text-decoration:none;">+</a>
           </div>
         </td>
-        <td>₹{{ item.product.price * item.quantity }}</td>
+        <td>₹{{ (item.price * item.quantity) | int }}</td>
         <td>
-          {% if is_guest %}
-          <a class="btn btn-red" href="{{ url_for('remove_guest_cart', product_id=item.id) }}">Remove</a>
-          {% else %}
           <a class="btn btn-red" href="{{ url_for('remove_from_cart', item_id=item.id) }}">Remove</a>
-          {% endif %}
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 
-  <p class="cart-total">Total: ₹{{ total }}</p>
+  <p class="cart-total">Total: ₹{{ total | int }}</p>
 
   <div class="cart-actions">
     <a class="btn btn-outline" href="{{ url_for('home') }}">Continue Shopping</a>
