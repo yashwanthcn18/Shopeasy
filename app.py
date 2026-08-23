@@ -641,6 +641,17 @@ def contact():
 #  HOME — product listing
 # ═════════════════════════════════════════════════════════════════════════════
 
+@app.route('/product/<int:product_id>')
+def product_detail(product_id):
+    product = Product.query.get_or_404(product_id)
+    in_wishlist = False
+    if 'user_id' in session:
+        in_wishlist = bool(Wishlist.query.filter_by(user_id=session['user_id'], product_id=product_id).first())
+    related = Product.query.filter(Product.id != product_id, Product.is_active == True).limit(4).all()
+    return render_template('product_detail.html', product=product, user=current_user(),
+                           in_wishlist=in_wishlist, related=related)
+
+
 @app.route('/')
 def home():
     q    = request.args.get('q', '').strip()

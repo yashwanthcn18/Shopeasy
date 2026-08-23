@@ -46,10 +46,12 @@
       </svg>
     </a>
 
-    <img src="{{ p.image_url }}" alt="{{ p.name }}" />
+    <a href="{{ url_for('product_detail', product_id=p.id) }}">
+      <img src="{{ p.image_url }}" alt="{{ p.name }}" />
+    </a>
     <div class="product-info">
-      <h3>{{ p.name }}</h3>
-      <p class="desc">{{ p.description }}</p>
+      <h3><a href="{{ url_for('product_detail', product_id=p.id) }}" style="color:inherit;text-decoration:none;">{{ p.name }}</a></h3>
+      <p class="desc">{{ p.short_description or p.description }}</p>
       <div class="price-row">
         <span class="price">₹{{ p.price }}</span>
         {% if p.compare_price and p.compare_price > p.price %}
