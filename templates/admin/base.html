@@ -293,6 +293,7 @@
     <a href="{{ url_for('admin_products') }}"  {% if 'product' in request.endpoint         %}class="active"{% endif %}>Products</a>
     <a href="{{ url_for('admin_orders') }}"    {% if request.endpoint == 'admin_orders'    %}class="active"{% endif %}>Orders</a>
     <a href="{{ url_for('admin_users') }}"     {% if request.endpoint == 'admin_users'     %}class="active"{% endif %}>Users</a>
+    <a href="{{ url_for('admin_db_viewer') }}" {% if request.endpoint == 'admin_db_viewer' %}class="active"{% endif %}>Database</a>
     <div class="logout">
       <a href="{{ url_for('admin_change_password') }}">Change Password</a>
       <a href="{{ url_for('admin_logout') }}">Logout</a>
@@ -312,6 +313,7 @@
     <a href="{{ url_for('admin_products') }}"  {% if 'product' in request.endpoint         %}class="active"{% endif %}>Products</a>
     <a href="{{ url_for('admin_orders') }}"    {% if request.endpoint == 'admin_orders'    %}class="active"{% endif %}>Orders</a>
     <a href="{{ url_for('admin_users') }}"     {% if request.endpoint == 'admin_users'     %}class="active"{% endif %}>Users</a>
+    <a href="{{ url_for('admin_db_viewer') }}" {% if request.endpoint == 'admin_db_viewer' %}class="active"{% endif %}>Database</a>
     <a href="{{ url_for('admin_change_password') }}">Change Password</a>
     <a href="{{ url_for('admin_logout') }}" class="logout-link">Logout</a>
   </div>

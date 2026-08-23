@@ -1,0 +1,105 @@
+{% extends 'admin/base.html' %}
+{% block title %}Database Viewer{% endblock %}
+
+{% block content %}
+<h1 class="page-title">Database Viewer</h1>
+
+<p style="color:#64748b; font-size:0.85rem; margin-bottom:24px;">
+  Read-only view of all tables. Click a table name to browse its rows.
+</p>
+
+<!-- Table list cards -->
+<div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; margin-bottom:32px;">
+  {% for t in tables %}
+  <a href="?table={{ t.name }}" style="text-decoration:none;">
+    <div style="background:#fff; border:1px solid {% if selected == t.name %}#c9a84c{% else %}#e2e8f0{% endif %};
+                border-radius:10px; padding:16px 18px; cursor:pointer;
+                box-shadow:{% if selected == t.name %}0 0 0 2px #c9a84c33{% else %}none{% endif %};
+                transition:border-color .15s;">
+      <p style="font-weight:600; color:#1e293b; font-size:0.9rem; margin-bottom:4px;">{{ t.name }}</p>
+      <p style="font-size:0.78rem; color:#64748b;">{{ t.row_count }} rows &nbsp;·&nbsp; {{ t.col_count }} cols</p>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+
+{% if selected %}
+<div style="background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:20px;">
+  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+    <h2 style="font-size:1.05rem; font-weight:700;">{{ selected }}
+      <span style="font-size:0.78rem; font-weight:400; color:#64748b; margin-left:8px;">{{ total_rows }} rows total</span>
+    </h2>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <form method="GET" style="display:flex; gap:6px; align-items:center;">
+        <input type="hidden" name="table" value="{{ selected }}" />
+        <input type="text" name="search" value="{{ search }}"
+               placeholder="Search…"
+               style="padding:6px 10px; border:1px solid #e2e8f0; border-radius:6px; font-size:0.82rem; width:180px;" />
+        <button type="submit" style="padding:6px 12px; background:#0f172a; color:#fff; border:none; border-radius:6px; font-size:0.82rem; cursor:pointer;">Go</button>
+        {% if search %}
+        <a href="?table={{ selected }}" style="font-size:0.78rem; color:#ef4444;">✕ Clear</a>
+        {% endif %}
+      </form>
+    </div>
+  </div>
+
+  {% if columns %}
+  <div style="overflow-x:auto;">
+    <table style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+      <thead>
+        <tr style="background:#f8fafc;">
+          {% for col in columns %}
+          <th style="padding:9px 12px; text-align:left; border-bottom:2px solid #e2e8f0;
+                     white-space:nowrap; color:#475569; font-weight:600;">{{ col }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr style="border-bottom:1px solid #f1f5f9;">
+          {% for cell in row %}
+          <td style="padding:8px 12px; color:#334155; max-width:260px; overflow:hidden;
+                     text-overflow:ellipsis; white-space:nowrap;" title="{{ cell }}">
+            {% if cell is none %}<span style="color:#cbd5e1;">NULL</span>
+            {% elif cell|string|length > 60 %}{{ cell|string|truncate(60) }}
+            {% else %}{{ cell }}
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ columns|length }}" style="padding:24px; text-align:center; color:#94a3b8;">No rows found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Pagination -->
+  {% if total_pages > 1 %}
+  <div style="display:flex; gap:6px; margin-top:16px; align-items:center; flex-wrap:wrap;">
+    <span style="font-size:0.78rem; color:#64748b;">Page {{ page }} of {{ total_pages }}</span>
+    {% if page > 1 %}
+    <a href="?table={{ selected }}&page={{ page-1 }}&search={{ search }}"
+       style="padding:5px 10px; border:1px solid #e2e8f0; border-radius:5px; font-size:0.78rem; text-decoration:none; color:#334155;">← Prev</a>
+    {% endif %}
+    {% for p in range([1, page-2]|max, [total_pages+1, page+3]|min) %}
+    <a href="?table={{ selected }}&page={{ p }}&search={{ search }}"
+       style="padding:5px 10px; border:1px solid {% if p == page %}#0f172a{% else %}#e2e8f0{% endif %};
+              border-radius:5px; font-size:0.78rem; text-decoration:none;
+              background:{% if p == page %}#0f172a{% else %}#fff{% endif %};
+              color:{% if p == page %}#fff{% else %}#334155{% endif %};">{{ p }}</a>
+    {% endfor %}
+    {% if page < total_pages %}
+    <a href="?table={{ selected }}&page={{ page+1 }}&search={{ search }}"
+       style="padding:5px 10px; border:1px solid #e2e8f0; border-radius:5px; font-size:0.78rem; text-decoration:none; color:#334155;">Next →</a>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% else %}
+  <p style="color:#94a3b8; font-size:0.85rem;">Could not read columns for this table.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% endblock %}

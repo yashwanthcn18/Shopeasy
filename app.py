@@ -1202,6 +1202,121 @@ def admin_logout():
     return redirect(url_for('admin_login'))
 
 
+@app.route('/admin/db')
+def admin_db_viewer():
+    if not admin_required():
+        return redirect(url_for('admin_login'))
+
+    PER_PAGE = 50
+
+    # List all tables with row count and column count
+    tables = []
+    try:
+        with db.engine.connect() as conn:
+            # Works for both SQLite and PostgreSQL
+            try:
+                result = conn.execute(db.text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = 'public' ORDER BY table_name"
+                ))
+                table_names = [r[0] for r in result]
+            except Exception:
+                # SQLite fallback
+                result = conn.execute(db.text(
+                    "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+                ))
+                table_names = [r[0] for r in result]
+
+            for tname in table_names:
+                try:
+                    cnt = conn.execute(db.text(f'SELECT COUNT(*) FROM "{tname}"')).scalar()
+                except Exception:
+                    cnt = '?'
+                try:
+                    try:
+                        ccnt = conn.execute(db.text(
+                            "SELECT COUNT(*) FROM information_schema.columns "
+                            f"WHERE table_name='{tname}' AND table_schema='public'"
+                        )).scalar()
+                    except Exception:
+                        ccnt = conn.execute(db.text(f'PRAGMA table_info("{tname}")')).rowcount
+                except Exception:
+                    ccnt = '?'
+                tables.append({'name': tname, 'row_count': cnt, 'col_count': ccnt})
+    except Exception as e:
+        flash(f'DB error: {e}')
+
+    selected   = request.args.get('table', '')
+    search     = request.args.get('search', '').strip()
+    page       = max(1, int(request.args.get('page', 1)))
+    columns    = []
+    rows       = []
+    total_rows = 0
+    total_pages = 1
+
+    if selected:
+        try:
+            with db.engine.connect() as conn:
+                # Get columns
+                try:
+                    col_result = conn.execute(db.text(
+                        "SELECT column_name FROM information_schema.columns "
+                        f"WHERE table_name='{selected}' AND table_schema='public' "
+                        "ORDER BY ordinal_position"
+                    ))
+                    columns = [r[0] for r in col_result]
+                except Exception:
+                    pragma = conn.execute(db.text(f'PRAGMA table_info("{selected}")')).fetchall()
+                    columns = [r[1] for r in pragma]
+
+                # Build query with optional search
+                where = ''
+                if search and columns:
+                    clauses = ' OR '.join([f'CAST("{c}" AS TEXT) ILIKE :q' for c in columns])
+                    where = f' WHERE {clauses}'
+
+                params = {'q': f'%{search}%'} if search else {}
+
+                try:
+                    total_rows = conn.execute(
+                        db.text(f'SELECT COUNT(*) FROM "{selected}"' + where), params
+                    ).scalar() or 0
+                except Exception:
+                    total_rows = 0
+
+                total_pages = max(1, (total_rows + PER_PAGE - 1) // PER_PAGE)
+                offset = (page - 1) * PER_PAGE
+
+                try:
+                    data = conn.execute(
+                        db.text(f'SELECT * FROM "{selected}"' + where +
+                                f' LIMIT {PER_PAGE} OFFSET {offset}'), params
+                    ).fetchall()
+                    rows = [list(r) for r in data]
+                except Exception:
+                    # SQLite doesn't have ILIKE — retry with LIKE
+                    if search and columns:
+                        clauses2 = ' OR '.join([f'CAST("{c}" AS TEXT) LIKE :q' for c in columns])
+                        where2 = f' WHERE {clauses2}'
+                        total_rows = conn.execute(
+                            db.text(f'SELECT COUNT(*) FROM "{selected}"' + where2), params
+                        ).scalar() or 0
+                        total_pages = max(1, (total_rows + PER_PAGE - 1) // PER_PAGE)
+                        data = conn.execute(
+                            db.text(f'SELECT * FROM "{selected}"' + where2 +
+                                    f' LIMIT {PER_PAGE} OFFSET {offset}'), params
+                        ).fetchall()
+                        rows = [list(r) for r in data]
+        except Exception as e:
+            flash(f'Error reading table: {e}')
+
+    return render_template('admin/db_viewer.html',
+        tables=tables, selected=selected,
+        columns=columns, rows=rows,
+        total_rows=total_rows, page=page,
+        total_pages=total_pages, search=search)
+
+
 @app.route('/admin/change-password', methods=['GET', 'POST'])
 def admin_change_password():
     if not admin_required():
