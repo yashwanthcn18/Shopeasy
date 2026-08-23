@@ -57,19 +57,35 @@
     <label>Full Description</label>
     <textarea name="description" rows="4">{{ product.description if product else '' }}</textarea>
 
-    <label>Upload Image (jpg / png)</label>
-    <input type="file" name="image_file" accept=".jpg,.jpeg,.png,.webp" />
+    <label style="margin-top:16px;">Product Images <span style="color:#94a3b8; font-weight:400;">(up to 4 — first one is the main image)</span></label>
 
-    <label>Or paste Image URL</label>
-    <input type="text" name="image_url" placeholder="https://... or /static/images/..."
-           value="{{ product.image_url if product else '' }}" />
+    {% set existing_images = product.images.all() if product else [] %}
 
-    {% if product and product.image_url %}
-    <div style="margin-bottom:16px;">
-      <p style="font-size:0.78rem; color:#64748b; margin-bottom:6px;">Current image:</p>
-      <img src="{{ product.image_url }}" style="height:80px; border-radius:6px; object-fit:cover;" />
+    {% for i in range(1, 5) %}
+    {% set img = existing_images[i-1] if existing_images|length >= i else none %}
+    <div style="border:1px solid #e2e8f0; border-radius:8px; padding:14px; margin-bottom:10px;">
+      <p style="font-size:0.78rem; font-weight:600; color:#334155; margin-bottom:8px;">
+        Image {{ i }}{% if i == 1 %} <span style="color:#c9a84c;">(Primary)</span>{% endif %}
+      </p>
+      {% if img %}
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:8px;">
+        <img src="{{ img.url }}" style="height:64px; width:64px; object-fit:cover; border-radius:6px; border:1px solid #e2e8f0;" />
+        <div style="flex:1;">
+          <p style="font-size:0.75rem; color:#64748b; word-break:break-all;">{{ img.url }}</p>
+          <label style="font-size:0.75rem; color:#ef4444; cursor:pointer; margin-top:4px; display:inline-flex; align-items:center; gap:4px;">
+            <input type="checkbox" name="delete_image_{{ i }}" value="1" style="width:auto; margin:0;" />
+            Remove this image
+          </label>
+        </div>
+      </div>
+      {% endif %}
+      <label style="font-size:0.75rem; color:#64748b;">Upload new file</label>
+      <input type="file" name="image_file_{{ i }}" accept=".jpg,.jpeg,.png,.webp" style="margin-bottom:6px;" />
+      <label style="font-size:0.75rem; color:#64748b;">Or paste URL</label>
+      <input type="text" name="image_url_{{ i }}" placeholder="https://... or /static/images/..."
+             style="margin-bottom:0;" />
     </div>
-    {% endif %}
+    {% endfor %}
 
     <div style="display:flex; gap:12px; margin-top:8px;">
       <button class="btn btn-dark" type="submit">{{ 'Save Changes' if product else 'Add Product' }}</button>

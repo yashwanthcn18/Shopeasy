@@ -1251,13 +1251,6 @@ def admin_add_product():
         price       = float(request.form['price'])
         stock       = int(request.form.get('stock', 10))
 
-        image_url = request.form.get('image_url', '')
-        file = request.files.get('image_file')
-        if file and allowed_file(file.filename):
-            filename  = secure_filename(file.filename)
-            file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-            image_url = f'/static/images/{filename}'
-
         compare_price = request.form.get('compare_price')
         cat   = get_or_create_category(request.form.get('category', '').strip() or 'General')
         brand = get_or_create_brand(request.form.get('brand', '').strip() or None)
@@ -1280,11 +1273,21 @@ def admin_add_product():
         db.session.add(product)
         db.session.flush()
 
-        if image_url:
-            db.session.add(ProductImage(
-                product_id=product.product_id, url=image_url,
-                alt_text=name, is_primary=True
-            ))
+        for i in range(1, 5):
+            file = request.files.get(f'image_file_{i}')
+            url_input = request.form.get(f'image_url_{i}', '').strip()
+            img_url = ''
+            if file and allowed_file(file.filename):
+                filename = secure_filename(file.filename)
+                file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
+                img_url = f'/static/images/{filename}'
+            elif url_input:
+                img_url = url_input
+            if img_url:
+                db.session.add(ProductImage(
+                    product_id=product.product_id, url=img_url,
+                    alt_text=name, is_primary=(i == 1)
+                ))
 
         sku = (request.form.get('sku', '').strip() or
                f"SKU-{product.product_id[:8].upper()}")
@@ -1372,29 +1375,34 @@ def admin_edit_product(product_id):
                     quantity=int(request.form.get('stock', 10)), reserved=0
                 ))
 
-        file = request.files.get('image_file')
-        if file and allowed_file(file.filename):
-            filename = secure_filename(file.filename)
-            file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-            new_url = f'/static/images/{filename}'
-            img = ProductImage.query.filter_by(product_id=product.product_id, is_primary=True).first()
-            if img:
-                img.url = new_url
-            else:
-                db.session.add(ProductImage(
-                    product_id=product.product_id, url=new_url,
-                    alt_text=product.name, is_primary=True
-                ))
-        elif request.form.get('image_url'):
-            new_url = request.form['image_url']
-            img = ProductImage.query.filter_by(product_id=product.product_id, is_primary=True).first()
-            if img:
-                img.url = new_url
-            else:
-                db.session.add(ProductImage(
-                    product_id=product.product_id, url=new_url,
-                    alt_text=product.name, is_primary=True
-                ))
+        existing_imgs = ProductImage.query.filter_by(product_id=product.product_id)\
+                            .order_by(ProductImage.is_primary.desc()).all()
+
+        for i in range(1, 5):
+            img_record = existing_imgs[i-1] if len(existing_imgs) >= i else None
+
+            if request.form.get(f'delete_image_{i}') == '1' and img_record:
+                db.session.delete(img_record)
+                continue
+
+            file = request.files.get(f'image_file_{i}')
+            url_input = request.form.get(f'image_url_{i}', '').strip()
+            new_url = ''
+            if file and allowed_file(file.filename):
+                filename = secure_filename(file.filename)
+                file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
+                new_url = f'/static/images/{filename}'
+            elif url_input:
+                new_url = url_input
+
+            if new_url:
+                if img_record:
+                    img_record.url = new_url
+                else:
+                    db.session.add(ProductImage(
+                        product_id=product.product_id, url=new_url,
+                        alt_text=product.name, is_primary=(i == 1)
+                    ))
 
         db.session.commit()
         flash('Product updated.')
