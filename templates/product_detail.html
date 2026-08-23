@@ -2,238 +2,288 @@
 {% block title %}{{ product.name }}{% endblock %}
 
 {% block content %}
-<div class="pd-wrap">
+<div class="pd-page">
 
   <!-- Breadcrumb -->
   <nav class="pd-breadcrumb">
     <a href="{{ url_for('home') }}">Shop</a>
     <span>/</span>
+    {% if product.category %}<span>{{ product.category }}</span><span>/</span>{% endif %}
     <span>{{ product.name }}</span>
   </nav>
 
-  <!-- Main product section -->
-  <div class="pd-main">
+  <!-- ══ TOP SECTION: Image grid + Product info ══ -->
+  <div class="pd-top">
 
-    <!-- LEFT: Image gallery -->
-    <div class="pd-gallery">
-      <div class="pd-main-img-wrap">
-        <img src="{{ product.image_url }}" alt="{{ product.name }}" class="pd-main-img" id="mainImg" />
-        <!-- Wishlist button -->
+    <!-- LEFT: 2×2 image grid (no scroll) -->
+    <div class="pd-images">
+      <div class="pd-img-grid">
+        <div class="pd-img-cell main-cell">
+          <img src="{{ product.image_url }}" alt="{{ product.name }}" id="img1" />
+        </div>
+        <div class="pd-img-cell">
+          <img src="{{ product.image_url }}" alt="{{ product.name }}" id="img2" />
+        </div>
+        <div class="pd-img-cell">
+          <img src="{{ product.image_url }}" alt="{{ product.name }}" id="img3" />
+        </div>
+        <div class="pd-img-cell">
+          <img src="{{ product.image_url }}" alt="{{ product.name }}" id="img4" />
+        </div>
+      </div>
+      <!-- Wishlist + Share icons -->
+      <div class="pd-img-actions">
         <a href="{{ url_for('wishlist_remove', product_id=product.id) if in_wishlist else url_for('wishlist_add', product_id=product.id) if user else url_for('login') }}"
-           class="pd-wishlist-btn {{ 'wishlisted' if in_wishlist }}" title="{{ 'Remove from Wishlist' if in_wishlist else 'Add to Wishlist' }}">
-          <svg width="20" height="20" viewBox="0 0 24 24"
+           class="pd-action-icon {{ 'wishlisted' if in_wishlist }}" title="Wishlist">
+          <svg width="22" height="22" viewBox="0 0 24 24"
                fill="{{ '#e53935' if in_wishlist else 'none' }}"
-               stroke="{{ '#e53935' if in_wishlist else 'currentColor' }}"
+               stroke="{{ '#e53935' if in_wishlist else '#333' }}"
                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
           </svg>
         </a>
-      </div>
-      <!-- Thumbnails (all same image for now — multiple images can be added later) -->
-      <div class="pd-thumbs">
-        <img src="{{ product.image_url }}" alt="" class="pd-thumb active" onclick="setMain(this)" />
+        <a href="#" class="pd-action-icon" title="Share" onclick="if(navigator.share){navigator.share({title:'{{ product.name }}',url:window.location.href})}; return false;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#333" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+          </svg>
+        </a>
       </div>
     </div>
 
-    <!-- RIGHT: Product info -->
-    <div class="pd-info">
+    <!-- RIGHT: Product details (scrollable) -->
+    <div class="pd-details">
 
       {% if product.brand %}
-      <p class="pd-brand">{{ product.brand }}</p>
+      <p class="pd-brand-tag">{{ product.brand }}</p>
       {% endif %}
 
-      <h1 class="pd-title">{{ product.name }}</h1>
+      <h1 class="pd-name">{{ product.name }}</h1>
 
-      <!-- Ratings -->
-      <div class="pd-rating-row">
-        <div class="pd-stars">
-          <span class="star filled">★</span><span class="star filled">★</span><span class="star filled">★</span><span class="star filled">★</span><span class="star half">★</span>
+      <!-- Colour selector -->
+      <div class="pd-option-row">
+        <span class="pd-option-label">Select Colour:</span>
+        <div class="pd-colours">
+          <button class="colour-swatch black active" title="Black" onclick="selectColour(this,'Black')"></button>
+          <button class="colour-swatch white" title="White" onclick="selectColour(this,'White')"></button>
+          <button class="colour-swatch grey" title="Grey" onclick="selectColour(this,'Grey')"></button>
         </div>
-        <span class="pd-rating-val">4.2</span>
-        <span class="pd-rating-count">| 1,254 ratings</span>
+        <span class="pd-selected-colour" id="selectedColour">Black</span>
+      </div>
+
+      <!-- Variant selector -->
+      {% if variants %}
+      <div class="pd-option-row" style="flex-direction:column; align-items:flex-start; gap:10px;">
+        <span class="pd-option-label">Select Variant:</span>
+        <div class="pd-variants">
+          {% for v in variants %}
+          <a href="{{ url_for('product_detail', product_id=v.id) }}"
+             class="pd-variant-card {{ 'selected' if v.id == product.id }}">
+            <span class="pvc-name">{{ v.short_description.split('—')[0].strip() if v.short_description and '—' in v.short_description else v.name.split('|')[0].strip() }}</span>
+            {% if v.compare_price and v.compare_price > v.price %}
+            <span class="pvc-discount">↓{{ v.discount_percent }}%</span>
+            <span class="pvc-mrp">₹{{ "%.0f"|format(v.compare_price) }}</span>
+            {% endif %}
+            <span class="pvc-price">₹{{ "%.0f"|format(v.price) }}</span>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Rating -->
+      <div class="pd-rating-row">
+        <span class="pd-stars">★★★★<span style="color:#ddd;">★</span></span>
+        <span class="pd-rating-num">4.2</span>
+        <span class="pd-rating-count">| 1,254</span>
       </div>
 
       <!-- Price -->
-      <div class="pd-price-block">
-        <span class="pd-price">₹{{ "%.0f"|format(product.price) }}</span>
+      <div class="pd-price-row">
         {% if product.compare_price and product.compare_price > product.price %}
-        <span class="pd-compare">₹{{ "%.0f"|format(product.compare_price) }}</span>
-        <span class="pd-discount-badge">{{ product.discount_percent }}% off</span>
+        <span class="pd-discount-arrow">↓{{ product.discount_percent }}%</span>
+        <span class="pd-mrp">₹{{ "%.0f"|format(product.compare_price) }}</span>
+        {% endif %}
+        <span class="pd-price">₹{{ "%.0f"|format(product.price) }}</span>
+      </div>
+
+      <!-- CTA Buttons -->
+      <div class="pd-cta-row">
+        {% if product.stock > 0 %}
+        <a href="{{ url_for('add_to_cart', product_id=product.id) }}" class="pd-btn-cart">Add to Cart</a>
+        <a href="{{ url_for('add_to_cart', product_id=product.id) }}" class="pd-btn-buy"
+           onclick="event.preventDefault(); fetch('{{ url_for('add_to_cart', product_id=product.id) }}').then(()=>window.location='{{ url_for('checkout') }}')">
+          Buy Now<br/><small>at ₹{{ "%.0f"|format(product.price) }}</small>
+        </a>
+        {% else %}
+        <button class="pd-btn-cart" disabled style="opacity:0.5;cursor:not-allowed;">Out of Stock</button>
         {% endif %}
       </div>
-      {% if product.compare_price and product.compare_price > product.price %}
-      <p class="pd-savings">You save ₹{{ "%.0f"|format(product.compare_price - product.price) }}</p>
-      {% endif %}
 
-      <!-- Short description -->
-      {% if product.short_description %}
-      <p class="pd-short-desc">{{ product.short_description }}</p>
-      {% endif %}
-
-      <div class="pd-divider"></div>
-
-      <!-- Stock -->
-      {% if product.stock > 0 %}
-      <p class="pd-stock in-stock">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px;">
-          <polyline points="20 6 9 17 4 12"/>
-        </svg>
-        In Stock
-        {% if product.stock < 10 %}<span style="color:#e53935;"> — Only {{ product.stock }} left</span>{% endif %}
-      </p>
-      {% else %}
-      <p class="pd-stock out-of-stock">Out of Stock</p>
-      {% endif %}
-
-      <!-- Delivery -->
-      <p class="pd-delivery">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px;">
-          <rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>
-        </svg>
-        Estimated delivery: <strong>within 7 days</strong>
-      </p>
-
-      <!-- SKU -->
-      {% if product.sku %}
-      <p class="pd-sku">SKU: <span>{{ product.sku }}</span></p>
-      {% endif %}
-
-      <!-- CTA buttons -->
-      {% if product.stock > 0 %}
-      <div class="pd-cta">
-        <a href="{{ url_for('add_to_cart', product_id=product.id) }}" class="btn-add-to-cart">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:8px;">
-            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>
-          </svg>
-          Add to Cart
-        </a>
-        <a href="{{ url_for('checkout') }}" class="btn-buy-now"
-           onclick="event.preventDefault(); window.location='{{ url_for('add_to_cart', product_id=product.id) }}?next=checkout';">
-          Buy Now
-        </a>
+      <!-- Delivery section (dark) -->
+      <div class="pd-delivery-box">
+        <div class="pd-delivery-row">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>Location not set &nbsp;<a href="#" class="pd-delivery-link">Select delivery location ›</a></span>
+        </div>
+        <div class="pd-delivery-row" style="margin-top:10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+          <span>Delivery by <strong>{{ delivery_date }}</strong></span>
+        </div>
       </div>
-      {% else %}
-      <button class="btn-add-to-cart" disabled style="opacity:0.5;cursor:not-allowed;">Out of Stock</button>
-      {% endif %}
 
     </div>
   </div>
 
-  <!-- ── Highlights ── -->
+  <!-- ══ SCROLLING SECTION ══ -->
+
+  <!-- Product Highlights -->
   <section class="pd-section">
     <h2 class="pd-section-title">Product Highlights</h2>
-    <div class="pd-highlights">
-      <div class="pd-highlight-item">
-        <div class="pd-hi-icon">🏗️</div>
+    <div class="pd-highlights-list">
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        </div>
         <div><strong>Durable Construction</strong><p>Made from sturdy, high quality plastic for long-lasting use.</p></div>
       </div>
-      <div class="pd-highlight-item">
-        <div class="pd-hi-icon">📐</div>
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        </div>
         <div><strong>Space Saving</strong><p>Wall mounted design keeps your medals organised without taking extra space.</p></div>
       </div>
-      <div class="pd-highlight-item">
-        <div class="pd-hi-icon">🔧</div>
-        <div><strong>Easy Installation</strong><p>3-pin nail mounting for quick and hassle-free installation. Double sided tape or direct nail also works.</p></div>
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        </div>
+        <div><strong>Easy Installation</strong><p>3-pin nail mounting for quick and hassle-free installation or 3M tape or nail to wall directly.</p></div>
       </div>
-      <div class="pd-highlight-item">
-        <div class="pd-hi-icon">⬡</div>
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </div>
         <div><strong>Hexagonal Design</strong><p>Modern hexagonal shape adds a stylish and premium look to your wall.</p></div>
       </div>
-      <div class="pd-highlight-item">
-        <div class="pd-hi-icon">🏅</div>
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/></svg>
+        </div>
         <div><strong>Neat &amp; Organised Display</strong><p>Keeps your medals arranged neatly and showcases your achievements with pride.</p></div>
       </div>
     </div>
   </section>
 
-  <!-- ── Tabs: Description / Specifications / Reviews ── -->
+  <!-- All Details Tabs -->
   <section class="pd-section">
+    <h2 class="pd-section-title">All Details</h2>
     <div class="pd-tabs">
-      <button class="pd-tab active" onclick="switchTab(this,'desc')">Description</button>
-      <button class="pd-tab" onclick="switchTab(this,'specs')">Specifications</button>
+      <button class="pd-tab active" onclick="switchTab(this,'specs')">Specifications</button>
+      <button class="pd-tab" onclick="switchTab(this,'inbox')">In The Box</button>
+      <button class="pd-tab" onclick="switchTab(this,'warranty')">Warranty</button>
       <button class="pd-tab" onclick="switchTab(this,'reviews')">Reviews</button>
     </div>
 
-    <!-- Description tab -->
-    <div class="pd-tab-content" id="tab-desc">
-      <p>{{ product.description or 'No description available.' }}</p>
-    </div>
-
-    <!-- Specifications tab -->
-    <div class="pd-tab-content" id="tab-specs" style="display:none;">
-      <div class="pd-specs-grid">
-        <div class="pd-specs-col">
-          <h4>In The Box</h4>
-          <table class="specs-table">
-            <tr><th>Sales Package</th><td>4 pair Medal Holder (wall housing + front cover), 6 × 3-pin nail wall mount, 1 × installation guide</td></tr>
-            <tr><th>Not Included</th><td>Medals, Double sided tape, Nails</td></tr>
+    <!-- Specifications -->
+    <div class="pd-tab-pane" id="tab-specs">
+      <div class="pd-specs-wrap">
+        <div class="specs-group">
+          <h4>Body Features</h4>
+          <table class="specs-tbl">
+            <tr><th>Main Body Material</th><td>Plastic</td></tr>
+            <tr><th>Housing Attachment to Wall</th><td>3-pin Nail or Double sided tape* or nail to the wall*</td></tr>
+            <tr><th>Body Colour Options</th><td>Black, Grey, White</td></tr>
           </table>
-
-          <h4 style="margin-top:24px;">General</h4>
-          <table class="specs-table">
+        </div>
+        <div class="specs-group">
+          <h4>General</h4>
+          <table class="specs-tbl">
             {% if product.sku %}<tr><th>Model Number</th><td>{{ product.sku }}</td></tr>{% endif %}
-            {% if product.brand %}<tr><th>Brand</th><td>{{ product.brand }}</td></tr>{% endif %}
             <tr><th>Manufacturer Year</th><td>2026</td></tr>
             <tr><th>Country of Origin</th><td>India</td></tr>
           </table>
         </div>
-
-        <div class="pd-specs-col">
-          <h4>Body Features</h4>
-          <table class="specs-table">
-            <tr><th>Main Body Material</th><td>Plastic</td></tr>
-            <tr><th>Wall Attachment</th><td>3-pin Nail / Double sided tape / Direct nail</td></tr>
-            <tr><th>Colour Options</th><td>Black, Grey, White</td></tr>
-          </table>
-
-          <h4 style="margin-top:24px;">Dimensions (Approx.)</h4>
-          <table class="specs-table">
+        <div class="specs-group">
+          <h4>Dimensions (Approx.)</h4>
+          <table class="specs-tbl">
             <tr><th>Width</th><td>4.5 inch</td></tr>
             <tr><th>Height</th><td>4 inch</td></tr>
             <tr><th>Depth</th><td>0.6 – 0.75 inch</td></tr>
           </table>
-
-          <h4 style="margin-top:24px;">Manufacturer</h4>
-          <table class="specs-table">
+        </div>
+        <div class="specs-group">
+          <h4>Convenience Features</h4>
+          <table class="specs-tbl">
+            <tr><th>Front Cover Magnet Attachment</th><td>Not Applicable</td></tr>
+            <tr><th>Magnetic Surface Mounting</th><td>Not Available – Wall only</td></tr>
+          </table>
+        </div>
+        <div class="specs-group">
+          <h4>Aesthetic Features</h4>
+          <table class="specs-tbl">
+            <tr><th>Hexagonal Face Pattern</th><td>Not Available</td></tr>
+            <tr><th>Dual Colour Combination</th><td>Not Available</td></tr>
+          </table>
+        </div>
+        <div class="specs-group">
+          <h4>Manufacturer Info</h4>
+          <table class="specs-tbl">
             <tr><th>Name</th><td>AVYUKTHA VENTURES</td></tr>
             <tr><th>Address</th><td>C/O N Srinivasa, Amaldar Gundappa Street, Agrahara, Tumakuru, Karnataka – 572101</td></tr>
-            <tr><th>Warranty</th><td>No warranty</td></tr>
-            <tr><th>Installation</th><td>DIY – Refer Manual</td></tr>
           </table>
         </div>
       </div>
     </div>
 
-    <!-- Reviews tab -->
-    <div class="pd-tab-content" id="tab-reviews" style="display:none;">
-      <div class="pd-reviews-summary">
-        <div class="pd-rating-big">4.2</div>
+    <!-- In The Box -->
+    <div class="pd-tab-pane" id="tab-inbox" style="display:none;">
+      <table class="specs-tbl" style="max-width:600px;">
+        <tr><th>Sales Package</th><td>4 pair of Medal Holder (wall housing and front cover), 6 × 3-pin nail wall mount, 1 × installation guide</td></tr>
+        <tr><th>Not In The Box</th><td>Medals, Double sided Tape, Nails are not provided</td></tr>
+      </table>
+      <div class="pd-install-guide">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span>Installation Guide — DIY (Do It Yourself)</span>
+        <a href="#" class="pd-download-btn">Download PDF</a>
+      </div>
+    </div>
+
+    <!-- Warranty -->
+    <div class="pd-tab-pane" id="tab-warranty" style="display:none;">
+      <p style="font-weight:600; font-size:0.95rem;">This product doesn't come with any warranty.</p>
+      <table class="specs-tbl" style="max-width:600px; margin-top:16px;">
+        <tr><th>Manufacturer</th><td>AVYUKTHA VENTURES</td></tr>
+        <tr><th>Address</th><td>C/O N Srinivasa, Amaldar Gundappa Street, Agrahara, Tumakuru, Karnataka – 572101</td></tr>
+        <tr><th>Packer</th><td>AVYUKTHA VENTURES, same address</td></tr>
+      </table>
+    </div>
+
+    <!-- Reviews -->
+    <div class="pd-tab-pane" id="tab-reviews" style="display:none;">
+      <div style="display:flex; align-items:center; gap:20px; margin-bottom:24px;">
+        <div style="font-size:3.5rem; font-weight:700; line-height:1;">4.2</div>
         <div>
-          <div class="pd-stars-big">★★★★<span style="color:#ddd;">★</span></div>
-          <p style="font-size:0.82rem;color:#999;">Based on 1,254 ratings</p>
+          <div style="font-size:1.4rem; color:#f59e0b;">★★★★<span style="color:#ddd;">★</span></div>
+          <p style="font-size:0.82rem; color:#999; margin-top:4px;">Based on 1,254 ratings</p>
         </div>
       </div>
-      <p style="color:#999; font-size:0.88rem; margin-top:24px;">Reviews will appear here once customers start submitting them.</p>
+      <p style="color:#999; font-size:0.88rem;">Reviews will appear here once customers start submitting them.</p>
     </div>
   </section>
 
-  <!-- ── Related Products ── -->
+  <!-- Related Products -->
   {% if related %}
   <section class="pd-section">
     <h2 class="pd-section-title">You May Also Like</h2>
     <div class="product-grid">
       {% for p in related %}
       <div class="product-card">
-        <a href="{{ url_for('product_detail', product_id=p.id) }}">
-          <img src="{{ p.image_url }}" alt="{{ p.name }}" />
-        </a>
+        <a href="{{ url_for('product_detail', product_id=p.id) }}"><img src="{{ p.image_url }}" alt="{{ p.name }}" /></a>
         <div class="product-info">
           <h3><a href="{{ url_for('product_detail', product_id=p.id) }}" style="color:inherit;text-decoration:none;">{{ p.name }}</a></h3>
           <div class="price-row">
             <span class="price">₹{{ "%.0f"|format(p.price) }}</span>
-            {% if p.compare_price and p.compare_price > p.price %}
-            <span class="compare-price">₹{{ "%.0f"|format(p.compare_price) }}</span>
-            {% endif %}
+            {% if p.compare_price and p.compare_price > p.price %}<span class="compare-price">₹{{ "%.0f"|format(p.compare_price) }}</span>{% endif %}
           </div>
           <a class="add-btn" href="{{ url_for('add_to_cart', product_id=p.id) }}">Add to Cart</a>
         </div>
@@ -246,102 +296,118 @@
 </div>
 
 <style>
-.pd-wrap { max-width: 1100px; margin: 0 auto; padding: 24px 20px 80px; }
+.pd-page { max-width: 1140px; margin: 0 auto; padding: 20px 20px 80px; }
 
-.pd-breadcrumb { font-size: 0.8rem; color: #999; margin-bottom: 24px; display: flex; gap: 8px; align-items: center; }
+/* Breadcrumb */
+.pd-breadcrumb { font-size: 0.78rem; color: #999; margin-bottom: 20px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .pd-breadcrumb a { color: #555; text-decoration: underline; }
-.pd-breadcrumb a:hover { color: #111; }
 
-/* Main layout */
-.pd-main { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-bottom: 56px; }
-@media(max-width:720px){ .pd-main { grid-template-columns: 1fr; gap: 24px; } }
+/* Top 2-col layout */
+.pd-top { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-bottom: 52px; align-items: start; }
+@media(max-width:768px){ .pd-top { grid-template-columns: 1fr; gap: 24px; } }
 
-/* Gallery */
-.pd-gallery { position: sticky; top: 80px; align-self: start; }
-.pd-main-img-wrap { position: relative; border-radius: 10px; overflow: hidden; background: #f9f9f9; }
-.pd-main-img { width: 100%; height: 420px; object-fit: cover; display: block; transition: opacity 0.2s; }
-@media(max-width:720px){ .pd-main-img { height: 300px; } }
-.pd-wishlist-btn { position: absolute; top: 14px; right: 14px; background: rgba(255,255,255,0.9); border-radius: 50%; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: #888; transition: all .2s; backdrop-filter: blur(4px); }
-.pd-wishlist-btn:hover, .pd-wishlist-btn.wishlisted { color: #e53935; background: #fff; }
-.pd-thumbs { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
-.pd-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; cursor: pointer; border: 2px solid transparent; transition: border-color 0.15s; }
-.pd-thumb.active, .pd-thumb:hover { border-color: #111; }
+/* IMAGE GRID — 2×2, no scroll */
+.pd-images { position: sticky; top: 74px; }
+.pd-img-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pd-img-cell img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #f5f5f5; display: block; }
+.pd-img-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 10px; }
+.pd-action-icon { width: 40px; height: 40px; border-radius: 50%; background: #f5f5f5; display: flex; align-items: center; justify-content: center; transition: background .2s; }
+.pd-action-icon:hover { background: #eee; }
+.pd-action-icon.wishlisted svg { stroke: #e53935; fill: #e53935; }
 
-/* Info side */
-.pd-brand { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #c9a84c; margin-bottom: 6px; }
-.pd-title { font-family: 'Playfair Display', serif; font-size: 1.7rem; font-weight: 600; line-height: 1.3; margin-bottom: 12px; color: #111; }
+/* PRODUCT DETAILS */
+.pd-brand-tag { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #c9a84c; margin-bottom: 6px; }
+.pd-name { font-family: 'Playfair Display', serif; font-size: 1.45rem; font-weight: 600; line-height: 1.35; margin-bottom: 16px; color: #111; }
 
-.pd-rating-row { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
-.pd-stars { display: flex; gap: 1px; }
-.star { font-size: 1rem; color: #ddd; }
-.star.filled { color: #f59e0b; }
-.star.half { color: #f59e0b; opacity: 0.5; }
-.pd-rating-val { font-weight: 700; font-size: 0.95rem; color: #111; }
+/* Options */
+.pd-option-row { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.pd-option-label { font-size: 0.82rem; font-weight: 600; color: #111; white-space: nowrap; }
+.pd-colours { display: flex; gap: 8px; }
+.colour-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; outline: none; transition: all .15s; }
+.colour-swatch.black { background: #111; }
+.colour-swatch.white { background: #fff; border-color: #ccc; }
+.colour-swatch.grey  { background: #9e9e9e; }
+.colour-swatch.active { box-shadow: 0 0 0 3px #c9a84c; }
+.pd-selected-colour { font-size: 0.8rem; color: #555; }
+
+/* Variant cards */
+.pd-variants { display: flex; gap: 10px; flex-wrap: wrap; }
+.pd-variant-card { display: flex; flex-direction: column; align-items: center; text-align: center; border: 2px solid #ddd; border-radius: 8px; padding: 10px 12px; min-width: 110px; text-decoration: none; transition: border-color .2s; background: #fff; cursor: pointer; }
+.pd-variant-card:hover { border-color: #aaa; }
+.pd-variant-card.selected { border-color: #c9a84c; background: #fffbf0; }
+.pvc-name { font-size: 0.78rem; font-weight: 600; color: #111; margin-bottom: 4px; line-height: 1.3; }
+.pvc-discount { font-size: 0.72rem; font-weight: 700; color: #2e7d32; }
+.pvc-mrp { font-size: 0.72rem; color: #aaa; text-decoration: line-through; }
+.pvc-price { font-size: 0.9rem; font-weight: 700; color: #111; margin-top: 2px; }
+
+/* Rating */
+.pd-rating-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.pd-stars { font-size: 1.05rem; color: #f59e0b; letter-spacing: 1px; }
+.pd-rating-num { font-weight: 700; font-size: 0.95rem; }
 .pd-rating-count { font-size: 0.8rem; color: #999; }
 
-.pd-price-block { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
-.pd-price { font-size: 1.9rem; font-weight: 700; color: #111; }
-.pd-compare { font-size: 1rem; color: #aaa; text-decoration: line-through; }
-.pd-discount-badge { font-size: 0.78rem; font-weight: 700; background: #e8f5e9; color: #2e7d32; padding: 3px 8px; border-radius: 10px; }
-.pd-savings { font-size: 0.82rem; color: #2e7d32; margin-bottom: 12px; }
+/* Price */
+.pd-price-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+.pd-discount-arrow { font-size: 0.9rem; font-weight: 700; color: #2e7d32; }
+.pd-mrp { font-size: 1rem; color: #aaa; text-decoration: line-through; }
+.pd-price { font-size: 2rem; font-weight: 700; color: #111; }
 
-.pd-short-desc { font-size: 0.9rem; color: #555; line-height: 1.6; margin-bottom: 16px; }
-.pd-divider { border: none; border-top: 1px solid #f0f0f0; margin: 16px 0; }
+/* CTA */
+.pd-cta-row { display: flex; gap: 12px; margin-bottom: 20px; }
+.pd-btn-cart { flex: 1; display: flex; align-items: center; justify-content: center; background: #fff; color: #111; border: 2px solid #111; padding: 14px 12px; font-size: 0.88rem; font-weight: 700; letter-spacing: 0.05em; border-radius: 6px; text-decoration: none; text-align: center; transition: all .2s; }
+.pd-btn-cart:hover { background: #111; color: #fff; }
+.pd-btn-buy { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #c9a84c; color: #fff; border: 2px solid #c9a84c; padding: 10px 12px; font-size: 0.95rem; font-weight: 700; border-radius: 6px; text-decoration: none; text-align: center; transition: background .2s; line-height: 1.3; }
+.pd-btn-buy small { font-size: 0.75rem; font-weight: 400; opacity: 0.9; }
+.pd-btn-buy:hover { background: #b8923e; border-color: #b8923e; }
 
-.pd-stock { font-size: 0.83rem; font-weight: 600; display: flex; align-items: center; margin-bottom: 8px; }
-.pd-stock.in-stock { color: #2e7d32; }
-.pd-stock.out-of-stock { color: #e53935; }
-.pd-delivery { font-size: 0.83rem; color: #555; display: flex; align-items: center; margin-bottom: 8px; }
-.pd-sku { font-size: 0.78rem; color: #aaa; margin-bottom: 20px; }
-.pd-sku span { color: #666; }
-
-.pd-cta { display: flex; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
-.btn-add-to-cart { flex: 1; display: flex; align-items: center; justify-content: center; background: #111; color: #fff; padding: 14px 20px; font-size: 0.85rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; border-radius: 6px; text-decoration: none; transition: background .2s; min-width: 140px; }
-.btn-add-to-cart:hover { background: #333; }
-.btn-buy-now { flex: 1; display: flex; align-items: center; justify-content: center; background: #c9a84c; color: #fff; padding: 14px 20px; font-size: 0.85rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; border-radius: 6px; text-decoration: none; transition: background .2s; min-width: 140px; }
-.btn-buy-now:hover { background: #b8923e; }
+/* Delivery dark box */
+.pd-delivery-box { background: #1a1a1a; color: #ddd; border-radius: 10px; padding: 16px 18px; font-size: 0.83rem; }
+.pd-delivery-row { display: flex; align-items: flex-start; gap: 10px; }
+.pd-delivery-link { color: #c9a84c; text-decoration: none; font-weight: 600; }
+.pd-delivery-link:hover { text-decoration: underline; }
+.pd-delivery-row strong { color: #fff; }
 
 /* Sections */
-.pd-section { margin-bottom: 52px; }
-.pd-section-title { font-family: 'Playfair Display', serif; font-size: 1.3rem; font-weight: 600; margin-bottom: 24px; padding-bottom: 10px; border-bottom: 2px solid #111; }
+.pd-section { margin-bottom: 48px; }
+.pd-section-title { font-family: 'Playfair Display', serif; font-size: 1.2rem; font-weight: 600; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 2px solid #111; }
 
 /* Highlights */
-.pd-highlights { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px; }
-.pd-highlight-item { display: flex; gap: 14px; align-items: flex-start; background: #fafafa; border: 1px solid #efefef; border-radius: 8px; padding: 18px; }
-.pd-hi-icon { font-size: 1.5rem; flex-shrink: 0; width: 36px; text-align: center; }
-.pd-highlight-item strong { display: block; font-size: 0.88rem; margin-bottom: 4px; color: #111; }
-.pd-highlight-item p { font-size: 0.78rem; color: #666; line-height: 1.5; margin: 0; }
+.pd-highlights-list { display: flex; flex-direction: column; gap: 0; border: 1px solid #eee; border-radius: 10px; overflow: hidden; }
+.pd-hl-item { display: flex; align-items: flex-start; gap: 16px; padding: 16px 20px; border-bottom: 1px solid #f0f0f0; }
+.pd-hl-item:last-child { border-bottom: none; }
+.pd-hl-icon { width: 44px; height: 44px; background: #f5f5f5; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.pd-hl-item strong { font-size: 0.9rem; display: block; margin-bottom: 3px; color: #111; }
+.pd-hl-item p { font-size: 0.8rem; color: #666; margin: 0; line-height: 1.5; }
 
 /* Tabs */
-.pd-tabs { display: flex; gap: 0; border-bottom: 2px solid #eee; margin-bottom: 24px; }
-.pd-tab { background: none; border: none; padding: 10px 22px; font-size: 0.85rem; font-weight: 600; cursor: pointer; color: #999; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all .2s; letter-spacing: 0.04em; }
+.pd-tabs { display: flex; border-bottom: 2px solid #eee; margin-bottom: 24px; gap: 0; overflow-x: auto; }
+.pd-tab { background: none; border: none; padding: 10px 20px; font-size: 0.84rem; font-weight: 600; cursor: pointer; color: #999; border-bottom: 2px solid transparent; margin-bottom: -2px; white-space: nowrap; transition: all .2s; }
 .pd-tab.active { color: #111; border-bottom-color: #111; }
-.pd-tab:hover { color: #111; }
-.pd-tab-content { font-size: 0.88rem; color: #444; line-height: 1.7; }
+.pd-tab-pane { font-size: 0.88rem; color: #444; line-height: 1.7; }
 
-/* Specs table */
-.pd-specs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-@media(max-width:640px){ .pd-specs-grid { grid-template-columns: 1fr; } }
-.pd-specs-col h4 { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #888; margin-bottom: 10px; }
-.specs-table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
-.specs-table th { text-align: left; padding: 8px 12px; background: #f9f9f9; color: #555; font-weight: 500; width: 40%; border-bottom: 1px solid #eee; }
-.specs-table td { padding: 8px 12px; color: #333; border-bottom: 1px solid #eee; }
+/* Specs */
+.pd-specs-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+@media(max-width:640px){ .pd-specs-wrap { grid-template-columns: 1fr; } }
+.specs-group h4 { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #888; margin-bottom: 8px; }
+.specs-tbl { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin-bottom: 8px; }
+.specs-tbl th { text-align: left; padding: 8px 12px; background: #f9f9f9; color: #555; font-weight: 500; width: 45%; border-bottom: 1px solid #eee; }
+.specs-tbl td { padding: 8px 12px; color: #333; border-bottom: 1px solid #eee; }
 
-/* Reviews */
-.pd-reviews-summary { display: flex; align-items: center; gap: 20px; }
-.pd-rating-big { font-size: 3.5rem; font-weight: 700; color: #111; line-height: 1; }
-.pd-stars-big { font-size: 1.5rem; color: #f59e0b; }
+/* Install guide */
+.pd-install-guide { display: flex; align-items: center; gap: 10px; background: #f9f9f9; border: 1px solid #eee; border-radius: 8px; padding: 14px 18px; margin-top: 20px; font-size: 0.85rem; }
+.pd-download-btn { margin-left: auto; background: #111; color: #fff; padding: 7px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; text-decoration: none; }
+.pd-download-btn:hover { background: #333; }
 </style>
 
 <script>
-function setMain(thumb) {
-  document.getElementById('mainImg').src = thumb.src;
-  document.querySelectorAll('.pd-thumb').forEach(t => t.classList.remove('active'));
-  thumb.classList.add('active');
+function selectColour(btn, colour) {
+  document.querySelectorAll('.colour-swatch').forEach(s => s.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('selectedColour').textContent = colour;
 }
 function switchTab(btn, id) {
   document.querySelectorAll('.pd-tab').forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('.pd-tab-content').forEach(c => c.style.display = 'none');
+  document.querySelectorAll('.pd-tab-pane').forEach(p => p.style.display = 'none');
   btn.classList.add('active');
   document.getElementById('tab-' + id).style.display = 'block';
 }

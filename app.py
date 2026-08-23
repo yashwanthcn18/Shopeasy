@@ -647,9 +647,23 @@ def product_detail(product_id):
     in_wishlist = False
     if 'user_id' in session:
         in_wishlist = bool(Wishlist.query.filter_by(user_id=session['user_id'], product_id=product_id).first())
-    related = Product.query.filter(Product.id != product_id, Product.is_active == True).limit(4).all()
+    # Variants = other products in same category
+    variants = []
+    if product.category:
+        variants = Product.query.filter(
+            Product.category == product.category,
+            Product.is_active == True
+        ).all()
+    related = Product.query.filter(
+        Product.id != product_id,
+        Product.category != product.category,
+        Product.is_active == True
+    ).limit(4).all()
+    from datetime import datetime, timedelta
+    delivery_date = (datetime.now() + timedelta(days=7)).strftime('%A, %d %b')
     return render_template('product_detail.html', product=product, user=current_user(),
-                           in_wishlist=in_wishlist, related=related)
+                           in_wishlist=in_wishlist, related=related,
+                           variants=variants, delivery_date=delivery_date)
 
 
 @app.route('/')
