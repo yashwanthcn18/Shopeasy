@@ -623,6 +623,13 @@ def logout():
     return redirect(url_for('login'))
 
 
+@app.route('/guest-login')
+def guest_login():
+    if 'guest_cart' not in session:
+        session['guest_cart'] = {}
+    return redirect(url_for('home'))
+
+
 @app.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():
     if request.method == 'POST':
@@ -1463,6 +1470,23 @@ def admin_delete_user(user_id):
 # ═════════════════════════════════════════════════════════════════════════════
 
 with app.app_context():
+    # Fix wishlist table columns if they are still integer type (old schema)
+    # Drop and recreate so db.create_all() builds it with the correct VARCHAR(36) cols
+    with db.engine.connect() as _conn:
+        try:
+            # Check column type — if it returns a row then it's still integer
+            _r = _conn.execute(db.text(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name='wishlist' AND column_name='product_id' "
+                "AND data_type='integer'"
+            )).fetchone()
+            if _r:
+                _conn.execute(db.text('DROP TABLE IF EXISTS wishlist CASCADE'))
+                _conn.commit()
+                app.logger.info('Dropped old integer-typed wishlist table for recreation')
+        except Exception:
+            pass  # SQLite or table doesn't exist yet — fine
+
     db.create_all()
     migrate_old_data()
     # Mark existing unverified users (no token) as verified so they aren't locked out
