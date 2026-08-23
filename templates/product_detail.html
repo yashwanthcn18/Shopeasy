@@ -250,12 +250,46 @@
 
     <!-- Warranty -->
     <div class="pd-tab-pane" id="tab-warranty" style="display:none;">
-      <p style="font-weight:600; font-size:0.95rem;">This product doesn't come with any warranty.</p>
-      <table class="specs-tbl" style="max-width:600px; margin-top:16px;">
-        <tr><th>Manufacturer</th><td>AVYUKTHA VENTURES</td></tr>
-        <tr><th>Address</th><td>C/O N Srinivasa, Amaldar Gundappa Street, Agrahara, Tumakuru, Karnataka – 572101</td></tr>
-        <tr><th>Packer</th><td>AVYUKTHA VENTURES, same address</td></tr>
-      </table>
+
+      <div class="warranty-grid">
+
+        <!-- Warranty -->
+        <div class="warranty-block">
+          <h4 class="warranty-label">Warranty</h4>
+          <p style="font-weight:600; font-size:0.92rem; color:#111;">This Product doesn't come with any warranty</p>
+        </div>
+
+        <!-- Manufacturer Info -->
+        <div class="warranty-block">
+          <h4 class="warranty-label">Manufacturer Info</h4>
+          <p class="warranty-sub">Name and address of the Manufacturer</p>
+          <p class="warranty-val">AVYUKTHA VENTURES, C/O N SRINIVASA, AMALDAR GUNDAPPA STREET, AGRAHARA, TUMAKURU, KARNATAKA – 572101.</p>
+          <p class="warranty-sub" style="margin-top:14px;">Name and address of the Packer</p>
+          <p class="warranty-val">AVYUKTHA VENTURES, C/O N SRINIVASA, AMALDAR GUNDAPPA STREET, AGRAHARA, TUMAKURU, KARNATAKA – 572101.</p>
+        </div>
+
+        <!-- Country of Origin -->
+        <div class="warranty-block">
+          <h4 class="warranty-label">Country of Origin</h4>
+          <p style="font-weight:600; font-size:0.92rem; color:#111;">India</p>
+        </div>
+
+      </div>
+
+      <!-- Installation Guide -->
+      <div class="pd-install-guide" style="margin-top:28px;">
+        <div>
+          <p class="warranty-label" style="margin-bottom:6px;">Installation Guide</p>
+          <p style="font-size:0.88rem; font-weight:600; color:#111;">DIY – Do It Yourself (Refer Manual)</p>
+        </div>
+        <a href="#" class="pd-download-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px;">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          Download PDF (93kb)
+        </a>
+      </div>
+
     </div>
 
     <!-- Reviews -->
@@ -392,6 +426,15 @@
 .specs-tbl { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin-bottom: 8px; }
 .specs-tbl th { text-align: left; padding: 8px 12px; background: #f9f9f9; color: #555; font-weight: 500; width: 45%; border-bottom: 1px solid #eee; }
 .specs-tbl td { padding: 8px 12px; color: #333; border-bottom: 1px solid #eee; }
+
+/* Warranty section */
+.warranty-grid { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 24px; border: 1px solid #eee; border-radius: 8px; padding: 24px; }
+@media(max-width:640px){ .warranty-grid { grid-template-columns: 1fr; } }
+.warranty-block { border-right: 1px solid #eee; padding-right: 24px; }
+.warranty-block:last-child { border-right: none; }
+.warranty-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #888; margin-bottom: 10px; }
+.warranty-sub { font-size: 0.75rem; color: #999; margin-bottom: 4px; }
+.warranty-val { font-size: 0.85rem; color: #333; line-height: 1.5; }
 
 /* Install guide */
 .pd-install-guide { display: flex; align-items: center; gap: 10px; background: #f9f9f9; border: 1px solid #eee; border-radius: 8px; padding: 14px 18px; margin-top: 20px; font-size: 0.85rem; }
