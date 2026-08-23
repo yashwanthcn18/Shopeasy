@@ -59,7 +59,7 @@
 
     <label style="margin-top:16px;">Product Images <span style="color:#94a3b8; font-weight:400;">(up to 4 — first one is the main image)</span></label>
 
-    {% set existing_images = product.images.all() if product else [] %}
+    {% set existing_images = product.images if product else [] %}
 
     {% for i in range(1, 5) %}
     {% set img = existing_images[i-1] if existing_images|length >= i else none %}
