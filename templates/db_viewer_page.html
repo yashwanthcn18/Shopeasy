@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Database Viewer — KAPIQ</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f1f5f9; color: #1e293b; min-height: 100vh; }
+
+    .topbar {
+      background: #0f172a; color: #fff;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 24px; gap: 12px;
+    }
+    .topbar img { height: 32px; object-fit: contain; }
+    .topbar-right { display: flex; align-items: center; gap: 16px; font-size: 0.82rem; color: #94a3b8; }
+    .topbar-right span { color: #e2e8f0; }
+    .topbar-right a { color: #f87171; text-decoration: none; font-size: 0.8rem; }
+    .topbar-right a:hover { text-decoration: underline; }
+
+    .main { max-width: 1400px; margin: 0 auto; padding: 28px 20px; }
+    h1 { font-size: 1.3rem; font-weight: 700; margin-bottom: 6px; }
+    .subtitle { font-size: 0.82rem; color: #64748b; margin-bottom: 24px; }
+
+    .table-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 32px;
+    }
+    .table-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 14px 16px;
+      text-decoration: none;
+      display: block;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .table-card:hover { border-color: #94a3b8; }
+    .table-card.active { border-color: #c9a84c; box-shadow: 0 0 0 2px #c9a84c33; }
+    .table-card .tname { font-weight: 600; color: #1e293b; font-size: 0.88rem; margin-bottom: 3px; }
+    .table-card .tmeta { font-size: 0.75rem; color: #64748b; }
+
+    .viewer-box { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 20px; }
+    .viewer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+    .viewer-head h2 { font-size: 1rem; font-weight: 700; }
+    .viewer-head .meta { font-size: 0.78rem; font-weight: 400; color: #64748b; margin-left: 8px; }
+
+    .search-bar { display: flex; gap: 6px; align-items: center; }
+    .search-bar input { padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 0.82rem; width: 200px; outline: none; }
+    .search-bar input:focus { border-color: #0f172a; }
+    .search-bar button { padding: 6px 12px; background: #0f172a; color: #fff; border: none; border-radius: 6px; font-size: 0.82rem; cursor: pointer; }
+    .search-bar a { font-size: 0.78rem; color: #ef4444; text-decoration: none; }
+
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    thead tr { background: #f8fafc; }
+    th { padding: 9px 12px; text-align: left; border-bottom: 2px solid #e2e8f0; white-space: nowrap; color: #475569; font-weight: 600; }
+    td { padding: 8px 12px; color: #334155; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid #f1f5f9; }
+    td.null-cell { color: #cbd5e1; }
+
+    .pagination { display: flex; gap: 6px; margin-top: 16px; align-items: center; flex-wrap: wrap; }
+    .pagination .pg-info { font-size: 0.78rem; color: #64748b; }
+    .pagination a { padding: 5px 10px; border: 1px solid #e2e8f0; border-radius: 5px; font-size: 0.78rem; text-decoration: none; color: #334155; }
+    .pagination a.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .pagination a:hover:not(.active) { background: #f1f5f9; }
+
+    .readonly-badge { display: inline-flex; align-items: center; gap: 5px; background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; border-radius: 20px; padding: 3px 10px; font-size: 0.72rem; font-weight: 600; }
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <img src="/static/images/Transparent Background.png" alt="KAPIQ" />
+  <div class="topbar-right">
+    <span class="readonly-badge">🔒 Read-only</span>
+    <span>Logged in as <strong>{{ viewer_user }}</strong></span>
+    <a href="{{ url_for('db_viewer_logout') }}">Logout</a>
+  </div>
+</div>
+
+<div class="main">
+  <h1>Database Viewer</h1>
+  <p class="subtitle">Browse all tables — no data can be modified from here.</p>
+
+  {% with messages = get_flashed_messages() %}
+    {% if messages %}
+    {% for msg in messages %}
+    <div style="background:#fee2e2; color:#991b1b; padding:10px 14px; border-radius:6px; font-size:0.82rem; margin-bottom:16px;">{{ msg }}</div>
+    {% endfor %}
+    {% endif %}
+  {% endwith %}
+
+  <!-- Table cards -->
+  <div class="table-grid">
+    {% for t in tables %}
+    <a href="?table={{ t.name }}" class="table-card {% if selected == t.name %}active{% endif %}">
+      <div class="tname">{{ t.name }}</div>
+      <div class="tmeta">{{ t.row_count }} rows &nbsp;·&nbsp; {{ t.col_count }} cols</div>
+    </a>
+    {% endfor %}
+  </div>
+
+  {% if selected %}
+  <div class="viewer-box">
+    <div class="viewer-head">
+      <h2>{{ selected }} <span class="meta">{{ total_rows }} rows total</span></h2>
+      <form method="GET" class="search-bar">
+        <input type="hidden" name="table" value="{{ selected }}" />
+        <input type="text" name="search" value="{{ search }}" placeholder="Search…" />
+        <button type="submit">Go</button>
+        {% if search %}<a href="?table={{ selected }}">✕ Clear</a>{% endif %}
+      </form>
+    </div>
+
+    {% if columns %}
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>{% for col in columns %}<th>{{ col }}</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            {% for cell in row %}
+            <td {% if cell is none %}class="null-cell"{% endif %} title="{{ cell }}">
+              {% if cell is none %}NULL
+              {% elif cell|string|length > 60 %}{{ cell|string|truncate(60) }}
+              {% else %}{{ cell }}
+              {% endif %}
+            </td>
+            {% endfor %}
+          </tr>
+          {% else %}
+          <tr><td colspan="{{ columns|length }}" style="padding:24px; text-align:center; color:#94a3b8;">No rows found.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if total_pages > 1 %}
+    <div class="pagination">
+      <span class="pg-info">Page {{ page }} of {{ total_pages }}</span>
+      {% if page > 1 %}
+      <a href="?table={{ selected }}&page={{ page-1 }}&search={{ search }}">← Prev</a>
+      {% endif %}
+      {% for p in range([1, page-2]|max, [total_pages+1, page+3]|min) %}
+      <a href="?table={{ selected }}&page={{ p }}&search={{ search }}" {% if p == page %}class="active"{% endif %}>{{ p }}</a>
+      {% endfor %}
+      {% if page < total_pages %}
+      <a href="?table={{ selected }}&page={{ page+1 }}&search={{ search }}">Next →</a>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% else %}
+    <p style="color:#94a3b8; font-size:0.85rem;">Could not read columns for this table.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+</body>
+</html>
