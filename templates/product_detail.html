@@ -111,8 +111,7 @@
       <div class="pd-cta-row">
         {% if product.stock > 0 %}
         <a href="{{ url_for('add_to_cart', product_id=product.id) }}" class="pd-btn-cart">Add to Cart</a>
-        <a href="{{ url_for('add_to_cart', product_id=product.id) }}" class="pd-btn-buy"
-           onclick="event.preventDefault(); fetch('{{ url_for('add_to_cart', product_id=product.id) }}').then(()=>window.location='{{ url_for('checkout') }}')">
+        <a href="{{ url_for('buy_now', product_id=product.id) }}" class="pd-btn-buy">
           Buy Now<br/><small>at ₹{{ "%.0f"|format(product.price) }}</small>
         </a>
         {% else %}

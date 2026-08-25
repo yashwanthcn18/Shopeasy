@@ -930,6 +930,27 @@ def cart_data():
     return jsonify(items=result, total=total)
 
 
+@app.route('/buy-now/<product_id>')
+def buy_now(product_id):
+    if 'user_id' not in session:
+        flash('Please log in to continue.')
+        return redirect(url_for('login', next=f'/buy-now/{product_id}'))
+    product = Product.query.filter_by(product_id=product_id, is_active=True).first_or_404()
+    variant = product.default_variant
+    if not variant:
+        flash('This product is unavailable.')
+        return redirect(request.referrer or url_for('home'))
+    # Store buy-now item in session — bypasses cart
+    session['buy_now'] = {
+        'variant_id':   variant.variant_id,
+        'product_name': product.name,
+        'price':        float(variant.price),
+        'quantity':     1,
+    }
+    session.modified = True
+    return redirect(url_for('checkout'))
+
+
 @app.route('/cart/add/<product_id>')
 def add_to_cart(product_id):
     product = Product.query.filter_by(product_id=product_id, is_active=True).first_or_404()
@@ -1060,7 +1081,34 @@ def checkout():
         flash('Please log in or create an account to complete your order.')
         return redirect(url_for('login', next='checkout'))
 
-    user_id  = str(session['user_id'])
+    user_id   = str(session['user_id'])
+    user      = current_user()
+    addresses = UserAddress.query.filter_by(user_id=user_id).order_by(UserAddress.is_default.desc()).all()
+
+    # Buy Now flow — single item, qty 1, from session
+    if 'buy_now' in session:
+        bn = session['buy_now']
+        variant = ProductVariant.query.get(bn['variant_id'])
+
+        class _BuyNowItem:
+            pass
+
+        fake = _BuyNowItem()
+        fake.id       = bn['variant_id']
+        fake.quantity = 1
+        fake.price    = bn['price']
+        fake.variant  = variant
+
+        class _P:
+            pass
+        p = _P(); p.name = bn['product_name']; p.price = bn['price']
+        fake.product = p
+
+        total = bn['price']
+        return render_template('checkout.html', items=[fake], total=total,
+                               user=user, addresses=addresses, is_buy_now=True)
+
+    # Normal cart checkout
     cart_obj = _get_cart_no_create()
     items    = cart_obj.items.all() if cart_obj else []
 
@@ -1068,11 +1116,9 @@ def checkout():
         flash('Your cart is empty.')
         return redirect(url_for('cart'))
 
-    user      = current_user()
-    total     = sum(float(i.variant.price) * i.quantity for i in items if i.variant)
-    addresses = UserAddress.query.filter_by(user_id=user_id).order_by(UserAddress.is_default.desc()).all()
+    total = sum(float(i.variant.price) * i.quantity for i in items if i.variant)
     return render_template('checkout.html', items=items, total=total,
-                           user=user, addresses=addresses)
+                           user=user, addresses=addresses, is_buy_now=False)
 
 
 @app.route('/checkout/place-order', methods=['POST'])
@@ -1081,8 +1127,21 @@ def place_order():
         return jsonify(error='Not logged in'), 401
 
     user_id  = str(session['user_id'])
-    cart_obj = _get_cart_no_create()
-    items    = cart_obj.items.all() if cart_obj else []
+    is_buy_now = 'buy_now' in session
+
+    if is_buy_now:
+        bn = session['buy_now']
+        variant = ProductVariant.query.get(bn['variant_id'])
+
+        class _FakeItem:
+            pass
+        fi = _FakeItem()
+        fi.quantity = 1
+        fi.variant  = variant
+        items = [fi] if variant else []
+    else:
+        cart_obj = _get_cart_no_create()
+        items    = cart_obj.items.all() if cart_obj else []
 
     if not items:
         return jsonify(error='Cart is empty'), 400
@@ -1142,9 +1201,13 @@ def place_order():
         note            = 'Order placed',
     ))
 
-    # Clear cart
-    db.session.delete(cart_obj)
-    session.pop('cart_token', None)
+    # Clear cart or buy-now session
+    if is_buy_now:
+        session.pop('buy_now', None)
+    else:
+        if cart_obj:
+            db.session.delete(cart_obj)
+        session.pop('cart_token', None)
 
     db.session.commit()
 
