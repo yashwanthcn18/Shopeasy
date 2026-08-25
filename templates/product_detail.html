@@ -137,8 +137,12 @@
   <!-- ══ SCROLLING SECTION ══ -->
 
   <!-- Product Highlights -->
-  <section class="pd-section">
-    <h2 class="pd-section-title">Product Highlights</h2>
+  <section class="pd-section pd-accordion">
+    <button class="pd-accordion-btn" onclick="toggleAccordion(this)">
+      <span>Product Highlights</span>
+      <svg class="acc-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="pd-accordion-body">
     <div class="pd-highlights-list">
       <div class="pd-hl-item">
         <div class="pd-hl-icon">
@@ -171,11 +175,16 @@
         <div><strong>Neat &amp; Organised Display</strong><p>Keeps your medals arranged neatly and showcases your achievements with pride.</p></div>
       </div>
     </div>
+    </div>
   </section>
 
   <!-- All Details Tabs -->
-  <section class="pd-section">
-    <h2 class="pd-section-title">All Details</h2>
+  <section class="pd-section pd-accordion">
+    <button class="pd-accordion-btn" onclick="toggleAccordion(this)">
+      <span>All Details</span>
+      <svg class="acc-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="pd-accordion-body">
     <div class="pd-tabs">
       <button class="pd-tab active" onclick="switchTab(this,'specs')">Specifications</button>
       <button class="pd-tab" onclick="switchTab(this,'inbox')">In The Box</button>
@@ -283,6 +292,25 @@
         </div>
       </div>
       <p style="color:#999; font-size:0.88rem;">Reviews will appear here once customers start submitting them.</p>
+    </div>
+    </div>
+  </section>
+
+  <!-- Installation Guide (standalone, above You May Also Like) -->
+  <section class="pd-section pd-accordion">
+    <button class="pd-accordion-btn" onclick="toggleAccordion(this)">
+      <span>Installation Guide</span>
+      <svg class="acc-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="pd-accordion-body" style="display:none;">
+      <div class="pd-install-guide">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span>DIY – Do It Yourself (Refer Manual)</span>
+        <a href="#" class="pd-download-btn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download PDF (93kb)
+        </a>
+      </div>
     </div>
   </section>
 
@@ -418,12 +446,30 @@
 .warranty-val { font-size: 0.85rem; color: #333; line-height: 1.5; }
 
 /* Install guide */
-.pd-install-guide { display: flex; align-items: center; gap: 10px; background: #f9f9f9; border: 1px solid #eee; border-radius: 8px; padding: 14px 18px; margin-top: 20px; font-size: 0.85rem; }
-.pd-download-btn { margin-left: auto; background: #111; color: #fff; padding: 7px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; text-decoration: none; }
+.pd-install-guide { display: flex; align-items: center; gap: 10px; background: #f9f9f9; border: 1px solid #eee; border-radius: 8px; padding: 14px 18px; font-size: 0.85rem; }
+.pd-download-btn { margin-left: auto; background: #111; color: #fff; padding: 7px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; text-decoration: none; display:inline-flex; align-items:center; }
 .pd-download-btn:hover { background: #333; }
+
+/* Accordion */
+.pd-accordion { border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden; padding: 0; }
+.pd-accordion-btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px; background: #fff; border: none; cursor: pointer;
+  font-family: 'Playfair Display', serif; font-size: 1.1rem; font-weight: 600; color: #111;
+  text-align: left; transition: background .15s;
+}
+.pd-accordion-btn:hover { background: #fafafa; }
+.acc-arrow { transition: transform .25s; flex-shrink: 0; }
+.pd-accordion-btn.open .acc-arrow { transform: rotate(180deg); }
+.pd-accordion-body { padding: 0 20px 20px; }
 </style>
 
 <script>
+function toggleAccordion(btn) {
+  var body = btn.nextElementSibling;
+  var open = btn.classList.toggle('open');
+  body.style.display = open ? 'block' : 'none';
+}
 function selectColour(btn, colour) {
   document.querySelectorAll('.colour-swatch').forEach(s => s.classList.remove('active'));
   btn.classList.add('active');
