@@ -175,7 +175,7 @@
         <div><strong>Neat &amp; Organised Display</strong><p>Keeps your medals arranged neatly and showcases your achievements with pride.</p></div>
       </div>
 
-      {% if 'KQMHM' in (product.sku | upper if product.sku else '') %}
+      {% if is_magnetic %}
       <div class="pd-hl-item">
         <div class="pd-hl-icon">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7z"/><circle cx="12" cy="9" r="2.5"/></svg>
@@ -184,7 +184,7 @@
       </div>
       {% endif %}
 
-      {% if 'KQMHMF' in (product.sku | upper if product.sku else '') %}
+      {% if is_fridge %}
       <div class="pd-hl-item">
         <div class="pd-hl-icon">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><line x1="8" y1="21" x2="8" y2="3"/></svg>
@@ -193,7 +193,7 @@
       </div>
       {% endif %}
 
-      {% if 'KQMHMM' in (product.sku | upper if product.sku else '') %}
+      {% if is_minimalistic %}
       <div class="pd-hl-item">
         <div class="pd-hl-icon">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -219,10 +219,9 @@
       <button class="pd-tab" onclick="switchTab(this,'reviews')">Reviews</button>
     </div>
 
-    <!-- Specifications — dynamic per variant -->
-    {% set sku = product.sku | upper if product.sku else '' %}
-    {% if 'KQMHMF' in sku %}
-      {# Variant 3: Magnetic + Fridge Compatible #}
+    <!-- Specifications — dynamic per variant, detected from product name -->
+    {% set pname = product.name | upper %}
+    {% if 'FRIDGE' in pname %}
       {% set spec_model_name = 'Magnetic Medal Holder with Magnetic Surface Mount' %}
       {% set spec_colours = 'Black, Grey, White' %}
       {% set spec_hex_face = 'Yes' %}
@@ -230,8 +229,10 @@
       {% set spec_magnet_front = 'Yes (Hidden Neodymium Magnets)' %}
       {% set spec_magnet_surface = 'Yes – Can be mounted on refrigerator, cabinets, etc.' %}
       {% set spec_depth = '0.75 inch' %}
-    {% elif 'KQMHMM' in sku %}
-      {# Variant 4: Minimalistic Magnetic #}
+      {% set is_magnetic = true %}
+      {% set is_fridge = true %}
+      {% set is_minimalistic = false %}
+    {% elif 'MINIMALISTIC' in pname or 'MINIMALIST' in pname %}
       {% set spec_model_name = 'Minimalistic Magnetic Medal Holder' %}
       {% set spec_colours = 'Black, Grey' %}
       {% set spec_hex_face = 'Not Available' %}
@@ -239,17 +240,10 @@
       {% set spec_magnet_front = 'Yes (Hidden Neodymium Magnets)' %}
       {% set spec_magnet_surface = 'Not Available – Wall only' %}
       {% set spec_depth = '0.7 inch' %}
-    {% elif 'KQMHM' in sku %}
-      {# Variant 2: Magnetic #}
-      {% set spec_model_name = 'Magnetic Medal Holder' %}
-      {% set spec_colours = 'Black, Grey, White' %}
-      {% set spec_hex_face = 'Yes' %}
-      {% set spec_dual_colour = 'Yes – Black Casing with Front White Hex Pattern' %}
-      {% set spec_magnet_front = 'Yes (Hidden Neodymium Magnets)' %}
-      {% set spec_magnet_surface = 'Not Available – Wall only' %}
-      {% set spec_depth = '0.75 inch' %}
-    {% else %}
-      {# Variant 1: Basic Non-Magnetic (default) #}
+      {% set is_magnetic = true %}
+      {% set is_fridge = false %}
+      {% set is_minimalistic = true %}
+    {% elif 'NON-MAGNETIC' in pname or 'NON MAGNETIC' in pname %}
       {% set spec_model_name = 'Medal Holder Basic' %}
       {% set spec_colours = 'Black, Grey, White' %}
       {% set spec_hex_face = 'Not Available' %}
@@ -257,6 +251,31 @@
       {% set spec_magnet_front = 'Not Applicable' %}
       {% set spec_magnet_surface = 'Not Available – Wall only' %}
       {% set spec_depth = '0.6 inch' %}
+      {% set is_magnetic = false %}
+      {% set is_fridge = false %}
+      {% set is_minimalistic = false %}
+    {% elif 'MAGNETIC' in pname %}
+      {% set spec_model_name = 'Magnetic Medal Holder' %}
+      {% set spec_colours = 'Black, Grey, White' %}
+      {% set spec_hex_face = 'Yes' %}
+      {% set spec_dual_colour = 'Yes – Black Casing with Front White Hex Pattern' %}
+      {% set spec_magnet_front = 'Yes (Hidden Neodymium Magnets)' %}
+      {% set spec_magnet_surface = 'Not Available – Wall only' %}
+      {% set spec_depth = '0.75 inch' %}
+      {% set is_magnetic = true %}
+      {% set is_fridge = false %}
+      {% set is_minimalistic = false %}
+    {% else %}
+      {% set spec_model_name = 'Medal Holder Basic' %}
+      {% set spec_colours = 'Black, Grey, White' %}
+      {% set spec_hex_face = 'Not Available' %}
+      {% set spec_dual_colour = 'Not Available' %}
+      {% set spec_magnet_front = 'Not Applicable' %}
+      {% set spec_magnet_surface = 'Not Available – Wall only' %}
+      {% set spec_depth = '0.6 inch' %}
+      {% set is_magnetic = false %}
+      {% set is_fridge = false %}
+      {% set is_minimalistic = false %}
     {% endif %}
 
     <div class="pd-tab-pane" id="tab-specs">
