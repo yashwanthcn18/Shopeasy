@@ -1811,6 +1811,22 @@ with app.app_context():
             pass  # SQLite or table doesn't exist yet — fine
 
     db.create_all()
+
+    # Add new columns to user_addresses if they don't exist yet (PostgreSQL only)
+    with db.engine.connect() as _conn:
+        for _col, _type in [('addr_type', 'VARCHAR(20)'), ('company', 'VARCHAR(200)'), ('label', 'VARCHAR(100)')]:
+            try:
+                _exists = _conn.execute(db.text(
+                    "SELECT 1 FROM information_schema.columns "
+                    f"WHERE table_name='user_addresses' AND column_name='{_col}'"
+                )).fetchone()
+                if not _exists:
+                    _conn.execute(db.text(f'ALTER TABLE user_addresses ADD COLUMN {_col} {_type}'))
+                    _conn.commit()
+                    app.logger.info(f'Added column {_col} to user_addresses')
+            except Exception:
+                pass
+
     migrate_old_data()
     # Mark existing unverified users (no token) as verified so they aren't locked out
     User.query.filter_by(verify_token=None, is_verified=False).update({'is_verified': True})
