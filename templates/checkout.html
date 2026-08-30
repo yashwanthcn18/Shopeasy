@@ -23,7 +23,10 @@
              data-state="{{ addr.state }}"
              data-pincode="{{ addr.pincode }}"
              data-name="{{ addr.name or '' }}"
-             data-phone="{{ addr.phone or '' }}" />
+             data-phone="{{ addr.phone or '' }}"
+             data-company="{{ addr.company or '' }}"
+             data-label="{{ addr.label or '' }}"
+             data-addrtype="{{ addr.addr_type or 'home' }}" />
       <span>
         <strong>{{ addr.name or addr.label or 'Address' }}</strong>
         {% if addr.is_default %}
@@ -41,26 +44,71 @@
     {% endif %}
 
     <div id="addrForm">
-      <label>Full Name</label>
-      <input type="text" name="ship_name" id="shipName" placeholder="John Doe" required />
+
+      <!-- Address type -->
+      <div class="addr-type-row">
+        <button type="button" class="addr-type-btn active" data-type="home" onclick="setAddrType(this)">🏠 Home</button>
+        <button type="button" class="addr-type-btn" data-type="work" onclick="setAddrType(this)">💼 Work</button>
+        <button type="button" class="addr-type-btn" data-type="other" onclick="setAddrType(this)">📍 Other</button>
+      </div>
+      <input type="hidden" name="ship_addr_type" id="shipAddrType" value="home" />
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div>
+          <label>First Name</label>
+          <input type="text" name="ship_first_name" id="shipFirstName" placeholder="First name" required />
+        </div>
+        <div>
+          <label>Last Name</label>
+          <input type="text" name="ship_last_name" id="shipLastName" placeholder="Last name" />
+        </div>
+      </div>
 
       <label>Phone Number</label>
-      <input type="tel" id="shipPhone" placeholder="9876543210" />
+      <input type="tel" name="ship_phone" id="shipPhone" placeholder="9876543210" />
+
+      <label>Company <span style="color:#999; font-weight:400;">(optional)</span></label>
+      <input type="text" name="ship_company" id="shipCompany" placeholder="Company name" />
 
       <label>Address Line 1</label>
-      <input type="text" name="ship_line1" id="shipLine1" placeholder="House no, Street" required />
+      <input type="text" name="ship_line1" id="shipLine1" placeholder="House / Flat / Floor no, Street" required />
 
       <label>Address Line 2 <span style="color:#999; font-weight:400;">(optional)</span></label>
       <input type="text" name="ship_line2" id="shipLine2" placeholder="Landmark, Area" />
 
-      <label>City</label>
-      <input type="text" name="ship_city" id="shipCity" required />
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div>
+          <label>City</label>
+          <input type="text" name="ship_city" id="shipCity" placeholder="City" required />
+        </div>
+        <div>
+          <label>PIN Code</label>
+          <input type="text" name="ship_pin" id="shipPin" placeholder="560001" required />
+        </div>
+      </div>
 
       <label>State</label>
-      <input type="text" name="ship_state" id="shipState" required />
+      <select name="ship_state" id="shipState" required>
+        <option value="">Select state</option>
+        {% for s in indian_states %}
+        <option value="{{ s }}">{{ s }}</option>
+        {% endfor %}
+      </select>
 
-      <label>PIN Code</label>
-      <input type="text" name="ship_pin" id="shipPin" required />
+      <label>Country</label>
+      <input type="text" value="India" disabled style="background:#f8fafc; color:#94a3b8; cursor:not-allowed;" />
+
+      <label>Save Address As <span style="color:#999; font-weight:400;">(optional)</span></label>
+      <input type="text" name="ship_label" id="shipLabel" placeholder="e.g. My Tumkur Home" />
+
+      <!-- Detect location -->
+      <button type="button" onclick="detectLocation()" id="detectBtn"
+              style="margin-top:6px; background:none; border:1px solid #c9a84c; color:#c9a84c;
+                     padding:8px 14px; border-radius:6px; font-size:0.8rem; cursor:pointer;
+                     display:inline-flex; align-items:center; gap:6px;">
+        📍 Use my current location
+      </button>
+      <p id="detectMsg" style="font-size:0.75rem; color:#64748b; margin-top:4px; display:none;"></p>
     </div>
 
     <div id="formError" style="display:none; color:#c62828; font-size:0.85rem; margin:12px 0; padding:10px 14px; background:#ffeaea; border-radius:6px;"></div>
@@ -105,25 +153,69 @@
 </form>
 
 <script>
+  function setAddrType(btn) {
+    document.querySelectorAll('.addr-type-btn').forEach(function(b){ b.classList.remove('active'); });
+    btn.classList.add('active');
+    document.getElementById('shipAddrType').value = btn.dataset.type;
+  }
+
   function fillAddress(radio) {
-    document.getElementById('shipName').value  = radio.dataset.name  || '';
-    document.getElementById('shipPhone').value = radio.dataset.phone || '';
-    document.getElementById('shipLine1').value = radio.dataset.line1 || '';
-    document.getElementById('shipLine2').value = radio.dataset.line2 || '';
-    document.getElementById('shipCity').value  = radio.dataset.city  || '';
-    document.getElementById('shipState').value = radio.dataset.state || '';
-    document.getElementById('shipPin').value   = radio.dataset.pincode || '';
+    var nameParts = (radio.dataset.name || '').split(' ');
+    document.getElementById('shipFirstName').value = nameParts[0] || '';
+    document.getElementById('shipLastName').value  = nameParts.slice(1).join(' ') || '';
+    document.getElementById('shipPhone').value     = radio.dataset.phone   || '';
+    document.getElementById('shipCompany').value   = radio.dataset.company || '';
+    document.getElementById('shipLine1').value     = radio.dataset.line1   || '';
+    document.getElementById('shipLine2').value     = radio.dataset.line2   || '';
+    document.getElementById('shipCity').value      = radio.dataset.city    || '';
+    document.getElementById('shipState').value     = radio.dataset.state   || '';
+    document.getElementById('shipPin').value       = radio.dataset.pincode || '';
+    document.getElementById('shipLabel').value     = radio.dataset.label   || '';
+    var type = radio.dataset.addrtype || 'home';
+    document.querySelectorAll('.addr-type-btn').forEach(function(b){
+      b.classList.toggle('active', b.dataset.type === type);
+    });
+    document.getElementById('shipAddrType').value = type;
   }
 
   function clearAddress() {
-    ['shipName','shipPhone','shipLine1','shipLine2','shipCity','shipState','shipPin']
-      .forEach(function(id) { document.getElementById(id).value = ''; });
+    ['shipFirstName','shipLastName','shipPhone','shipCompany',
+     'shipLine1','shipLine2','shipCity','shipPin','shipLabel']
+      .forEach(function(id){ document.getElementById(id).value = ''; });
+    document.getElementById('shipState').value = '';
+  }
+
+  function detectLocation() {
+    var btn = document.getElementById('detectBtn');
+    var msg = document.getElementById('detectMsg');
+    if (!navigator.geolocation) { msg.textContent = 'Geolocation not supported by your browser.'; msg.style.display='block'; return; }
+    btn.textContent = '⏳ Detecting…'; btn.disabled = true;
+    navigator.geolocation.getCurrentPosition(function(pos) {
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat='+lat+'&lon='+lon)
+        .then(function(r){ return r.json(); })
+        .then(function(data) {
+          var addr = data.address || {};
+          var city  = addr.city || addr.town || addr.village || addr.county || '';
+          var state = addr.state || '';
+          var pin   = addr.postcode || '';
+          if (city)  document.getElementById('shipCity').value  = city;
+          if (state) document.getElementById('shipState').value = state;
+          if (pin)   document.getElementById('shipPin').value   = pin;
+          msg.textContent = '✓ Location detected — please verify the details.';
+          msg.style.color = '#2e7d32'; msg.style.display='block';
+        })
+        .catch(function(){ msg.textContent = 'Could not fetch location details. Please fill manually.'; msg.style.display='block'; })
+        .finally(function(){ btn.textContent = '📍 Use my current location'; btn.disabled = false; });
+    }, function() {
+      msg.textContent = 'Location access denied. Please fill address manually.';
+      msg.style.display='block'; btn.textContent = '📍 Use my current location'; btn.disabled = false;
+    });
   }
 
   document.getElementById('checkoutForm').addEventListener('submit', function(e) {
     var btn = document.getElementById('placeBtn');
-    btn.disabled    = true;
-    btn.textContent = 'Placing order…';
+    btn.disabled = true; btn.textContent = 'Placing order…';
   });
 
   window.addEventListener('DOMContentLoaded', function() {
@@ -141,5 +233,13 @@
 .saved-addr-option:has(input:checked) { border-color: #111; background: #fafafa; }
 .saved-addr-option input { margin-top: 3px; flex-shrink: 0; }
 .summary-divider { border-top: 1px solid #eee; margin: 12px 0; }
+.addr-type-row { display: flex; gap: 8px; margin-bottom: 16px; }
+.addr-type-btn {
+  flex: 1; padding: 9px 8px; border: 1.5px solid #e2e8f0; border-radius: 8px;
+  background: #fff; color: #64748b; font-size: 0.82rem; font-weight: 600;
+  cursor: pointer; transition: all .15s; text-align: center;
+}
+.addr-type-btn.active { border-color: #111; background: #111; color: #fff; }
+.addr-type-btn:hover:not(.active) { border-color: #94a3b8; }
 </style>
 {% endblock %}

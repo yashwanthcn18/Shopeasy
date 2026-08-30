@@ -63,9 +63,11 @@ class UserAddress(db.Model):
 
     address_id   = db.Column(db.String(36), primary_key=True, default=new_uuid)
     user_id      = db.Column(db.String(36), db.ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
-    label        = db.Column(db.String(50))
+    label        = db.Column(db.String(100))          # e.g. "My Tumkur Home"
+    addr_type    = db.Column(db.String(20), default='home')  # home / work / other
     name         = db.Column(db.String(200))          # recipient full name
     phone        = db.Column(db.String(20))
+    company      = db.Column(db.String(200))
     line1        = db.Column(db.String(255), nullable=False)
     line2        = db.Column(db.String(255))
     city         = db.Column(db.String(100), nullable=False)

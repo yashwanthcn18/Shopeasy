@@ -769,15 +769,21 @@ def add_address():
     make_default = request.form.get('is_default') == '1'
     if make_default:
         UserAddress.query.filter_by(user_id=user.user_id).update({'is_default': False})
+    first = request.form.get('first_name', '').strip()
+    last  = request.form.get('last_name', '').strip()
     addr = UserAddress(
         user_id     = user.user_id,
-        name        = request.form.get('name', '').strip(),
+        label       = request.form.get('label', '').strip() or None,
+        addr_type   = request.form.get('addr_type', 'home'),
+        name        = f"{first} {last}".strip() or request.form.get('name', '').strip(),
+        phone       = request.form.get('phone', '').strip() or None,
+        company     = request.form.get('company', '').strip() or None,
         line1       = request.form.get('line1', '').strip(),
         line2       = request.form.get('line2', '').strip() or None,
         city        = request.form.get('city', '').strip(),
         state       = request.form.get('state', '').strip(),
         postal_code = request.form.get('pincode', '').strip(),
-        phone       = request.form.get('phone', '').strip() or None,
+        country_code= 'IN',
         is_default  = make_default,
     )
     db.session.add(addr)
@@ -1075,6 +1081,16 @@ def wishlist_remove(product_id):
 #  CHECKOUT  (COD — Razorpay integration done separately)
 # ═════════════════════════════════════════════════════════════════════════════
 
+INDIAN_STATES = [
+    'Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar',
+    'Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu','Delhi',
+    'Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand',
+    'Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra',
+    'Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab',
+    'Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh',
+    'Uttarakhand','West Bengal',
+]
+
 @app.route('/checkout', methods=['GET'])
 def checkout():
     if 'user_id' not in session:
@@ -1106,7 +1122,8 @@ def checkout():
 
         total = bn['price']
         return render_template('checkout.html', items=[fake], total=total,
-                               user=user, addresses=addresses, is_buy_now=True)
+                               user=user, addresses=addresses, is_buy_now=True,
+                               indian_states=INDIAN_STATES)
 
     # Normal cart checkout
     cart_obj = _get_cart_no_create()
@@ -1118,7 +1135,8 @@ def checkout():
 
     total = sum(float(i.variant.price) * i.quantity for i in items if i.variant)
     return render_template('checkout.html', items=items, total=total,
-                           user=user, addresses=addresses, is_buy_now=False)
+                           user=user, addresses=addresses, is_buy_now=False,
+                           indian_states=INDIAN_STATES)
 
 
 @app.route('/checkout/place-order', methods=['POST'])
@@ -1146,7 +1164,9 @@ def place_order():
     if not items:
         return jsonify(error='Cart is empty'), 400
 
-    ship_name  = request.form.get('ship_name', '').strip()
+    first      = request.form.get('ship_first_name', '').strip()
+    last       = request.form.get('ship_last_name', '').strip()
+    ship_name  = f"{first} {last}".strip() or request.form.get('ship_name', '').strip()
     ship_line1 = request.form.get('ship_line1', '').strip()
     ship_line2 = request.form.get('ship_line2', '').strip() or None
     ship_city  = request.form.get('ship_city', '').strip()
