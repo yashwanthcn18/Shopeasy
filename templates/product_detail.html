@@ -174,6 +174,33 @@
         </div>
         <div><strong>Neat &amp; Organised Display</strong><p>Keeps your medals arranged neatly and showcases your achievements with pride.</p></div>
       </div>
+
+      {% if 'KQMHM' in (product.sku | upper if product.sku else '') %}
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7z"/><circle cx="12" cy="9" r="2.5"/></svg>
+        </div>
+        <div><strong>Magnetic Front Casing</strong><p>Hidden Neodymium magnets for secure, tool-free front cover attachment with a clean finish.</p></div>
+      </div>
+      {% endif %}
+
+      {% if 'KQMHMF' in (product.sku | upper if product.sku else '') %}
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><line x1="8" y1="21" x2="8" y2="3"/></svg>
+        </div>
+        <div><strong>Magnetic Surface Mount</strong><p>Can be mounted on refrigerators, cabinets, or any magnetic surface — no nails needed.</p></div>
+      </div>
+      {% endif %}
+
+      {% if 'KQMHMM' in (product.sku | upper if product.sku else '') %}
+      <div class="pd-hl-item">
+        <div class="pd-hl-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        </div>
+        <div><strong>Minimalistic Design</strong><p>Clean, simple and clutter-free design that blends seamlessly with any space and décor.</p></div>
+      </div>
+      {% endif %}
     </div>
     </div>
   </section>
@@ -192,7 +219,46 @@
       <button class="pd-tab" onclick="switchTab(this,'reviews')">Reviews</button>
     </div>
 
-    <!-- Specifications -->
+    <!-- Specifications — dynamic per variant -->
+    {% set sku = product.sku | upper if product.sku else '' %}
+    {% if 'KQMHMF' in sku %}
+      {# Variant 3: Magnetic + Fridge Compatible #}
+      {% set spec_model_name = 'Magnetic Medal Holder with Magnetic Surface Mount' %}
+      {% set spec_colours = 'Black, Grey, White' %}
+      {% set spec_hex_face = 'Yes' %}
+      {% set spec_dual_colour = 'Yes – Black Casing with Front White Hex Pattern' %}
+      {% set spec_magnet_front = 'Yes (Hidden Neodymium Magnets)' %}
+      {% set spec_magnet_surface = 'Yes – Can be mounted on refrigerator, cabinets, etc.' %}
+      {% set spec_depth = '0.75 inch' %}
+    {% elif 'KQMHMM' in sku %}
+      {# Variant 4: Minimalistic Magnetic #}
+      {% set spec_model_name = 'Minimalistic Magnetic Medal Holder' %}
+      {% set spec_colours = 'Black, Grey' %}
+      {% set spec_hex_face = 'Not Available' %}
+      {% set spec_dual_colour = 'Not Available – Minimalistic Design' %}
+      {% set spec_magnet_front = 'Yes (Hidden Neodymium Magnets)' %}
+      {% set spec_magnet_surface = 'Not Available – Wall only' %}
+      {% set spec_depth = '0.7 inch' %}
+    {% elif 'KQMHM' in sku %}
+      {# Variant 2: Magnetic #}
+      {% set spec_model_name = 'Magnetic Medal Holder' %}
+      {% set spec_colours = 'Black, Grey, White' %}
+      {% set spec_hex_face = 'Yes' %}
+      {% set spec_dual_colour = 'Yes – Black Casing with Front White Hex Pattern' %}
+      {% set spec_magnet_front = 'Yes (Hidden Neodymium Magnets)' %}
+      {% set spec_magnet_surface = 'Not Available – Wall only' %}
+      {% set spec_depth = '0.75 inch' %}
+    {% else %}
+      {# Variant 1: Basic Non-Magnetic (default) #}
+      {% set spec_model_name = 'Medal Holder Basic' %}
+      {% set spec_colours = 'Black, Grey, White' %}
+      {% set spec_hex_face = 'Not Available' %}
+      {% set spec_dual_colour = 'Not Available' %}
+      {% set spec_magnet_front = 'Not Applicable' %}
+      {% set spec_magnet_surface = 'Not Available – Wall only' %}
+      {% set spec_depth = '0.6 inch' %}
+    {% endif %}
+
     <div class="pd-tab-pane" id="tab-specs">
       <div class="pd-specs-wrap">
         <div class="specs-group">
@@ -200,12 +266,13 @@
           <table class="specs-tbl">
             <tr><th>Main Body Material</th><td>Plastic</td></tr>
             <tr><th>Housing Attachment to Wall</th><td>3-pin Nail or Double sided tape* or nail to the wall*</td></tr>
-            <tr><th>Body Colour Options</th><td>Black, Grey, White</td></tr>
+            <tr><th>Body Colour Options</th><td>{{ spec_colours }}</td></tr>
           </table>
         </div>
         <div class="specs-group">
           <h4>General</h4>
           <table class="specs-tbl">
+            <tr><th>Model Name</th><td>{{ spec_model_name }}</td></tr>
             {% if product.sku %}<tr><th>Model Number</th><td>{{ product.sku }}</td></tr>{% endif %}
             <tr><th>Manufacturer Year</th><td>2026</td></tr>
             <tr><th>Country of Origin</th><td>India</td></tr>
@@ -216,21 +283,21 @@
           <table class="specs-tbl">
             <tr><th>Width</th><td>4.5 inch</td></tr>
             <tr><th>Height</th><td>4 inch</td></tr>
-            <tr><th>Depth</th><td>0.6 – 0.75 inch</td></tr>
+            <tr><th>Depth</th><td>{{ spec_depth }}</td></tr>
           </table>
         </div>
         <div class="specs-group">
           <h4>Convenience Features</h4>
           <table class="specs-tbl">
-            <tr><th>Front Cover Magnet Attachment</th><td>Not Applicable</td></tr>
-            <tr><th>Magnetic Surface Mounting</th><td>Not Available – Wall only</td></tr>
+            <tr><th>Front Cover Magnet Attachment</th><td>{{ spec_magnet_front }}</td></tr>
+            <tr><th>Magnetic Surface Mounting (e.g. refrigerator)</th><td>{{ spec_magnet_surface }}</td></tr>
           </table>
         </div>
         <div class="specs-group">
           <h4>Aesthetic Features</h4>
           <table class="specs-tbl">
-            <tr><th>Hexagonal Face Pattern</th><td>Not Available</td></tr>
-            <tr><th>Dual Colour Combination</th><td>Not Available</td></tr>
+            <tr><th>Hexagonal Face Pattern</th><td>{{ spec_hex_face }}</td></tr>
+            <tr><th>Dual Colour Combination</th><td>{{ spec_dual_colour }}</td></tr>
           </table>
         </div>
         <div class="specs-group">
