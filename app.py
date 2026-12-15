@@ -15,10 +15,11 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'change-this-secret-key')
 app.permanent_session_lifetime = 60 * 60 * 24 * 30
 _db_url = os.environ.get('DATABASE_URL', 'sqlite:///shop.db')
-if _db_url.startswith('postgresql+psycopg://'):
-    _db_url = _db_url.replace('postgresql+psycopg://', 'postgresql+psycopg2://', 1)
-elif _db_url.startswith('postgres://'):
-    _db_url = _db_url.replace('postgres://', 'postgresql+psycopg2://', 1)
+# Force psycopg2 driver — replace any postgresql variant with explicit psycopg2 dialect
+for _prefix in ('postgresql+psycopg://', 'postgres+psycopg://', 'postgresql://', 'postgres://'):
+    if _db_url.startswith(_prefix):
+        _db_url = 'postgresql+psycopg2://' + _db_url[len(_prefix):]
+        break
 app.config['SQLALCHEMY_DATABASE_URI'] = _db_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['UPLOAD_FOLDER'] = os.path.join('static', 'images')
