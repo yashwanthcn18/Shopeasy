@@ -14,7 +14,12 @@ from authlib.integrations.flask_client import OAuth
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'change-this-secret-key')
 app.permanent_session_lifetime = 60 * 60 * 24 * 30
-app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///shop.db')
+_db_url = os.environ.get('DATABASE_URL', 'sqlite:///shop.db')
+if _db_url.startswith('postgresql+psycopg://'):
+    _db_url = _db_url.replace('postgresql+psycopg://', 'postgresql+psycopg2://', 1)
+elif _db_url.startswith('postgres://'):
+    _db_url = _db_url.replace('postgres://', 'postgresql+psycopg2://', 1)
+app.config['SQLALCHEMY_DATABASE_URI'] = _db_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['UPLOAD_FOLDER'] = os.path.join('static', 'images')
 app.config['PREFERRED_URL_SCHEME'] = 'https'
